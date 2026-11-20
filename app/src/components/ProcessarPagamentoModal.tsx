@@ -39,7 +39,7 @@ export default function ProcessarPagamentoModal({ onClose, onSuccess }: { onClos
 
     useEffect(() => {
         let cancelado = false;
-        Promise.all([api.getFaturasPendentes(), api.getMembros()])
+        Promise.all([api.getFaturasPendentes(), api.getMembrosOpcoes()])
             .then(([listaFaturas, listaMembros]) => {
                 if (cancelado) return;
                 setFaturas(listaFaturas);

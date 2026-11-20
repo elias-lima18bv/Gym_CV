@@ -5,6 +5,7 @@ import { formatDate, getInitials } from "@/lib/utils";
 import { toast } from "sonner";
 import { api } from "@/services/api";
 import { METODOS_PAGAMENTO } from "@/lib/pagamentos";
+import { useAcessos } from "@/hooks/useAcessos";
 
 type ModalMode = "add" | "edit" | "view" | "plano" | null;
 
@@ -113,7 +114,12 @@ function formatCVE(value: number) {
   return `${Number(value).toLocaleString("pt-PT", { minimumFractionDigits: 2 })} CVE`;
 }
 
-export default function Members() {
+// abrirNovo: usado só ao entrar na página (vem do cartão "Registar Membro" do Dashboard)
+export default function Members({ abrirNovo = false }: { abrirNovo?: boolean }) {
+  const { pode } = useAcessos();
+  const podeGerir = pode("membros.gerir"); // editar e desativar membros
+  const podeRegistar = podeGerir || pode("membros.registar"); // registar membros novos (a recepcionista só pode isto)
+  const podeTrocarPlano = pode("assinaturas.gerir"); // atribuir, trocar e renovar planos
   const [membros, setMembros] = useState<Membro[]>([]);
   const [planos, setPlanos] = useState<Plano[]>([]);
   const [loading, setLoading] = useState(true);
@@ -123,7 +129,8 @@ export default function Members() {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [showFilters, setShowFilters] = useState(false);
 
-  const [modalMode, setModalMode] = useState<ModalMode>(null);
+  // Valor inicial (e não um effect): a página monta de novo ao navegar, por isso basta aqui
+  const [modalMode, setModalMode] = useState<ModalMode>(abrirNovo && podeRegistar ? "add" : null);
   const [selectedMembro, setSelectedMembro] = useState<Membro | null>(null);
   const [formData, setFormData] = useState<FormState>(emptyForm);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -340,13 +347,15 @@ export default function Members() {
               <Filter size={16} />
               <span className="hidden sm:inline">Filtros</span>
             </button>
-            <button
-                onClick={() => openModal("add")}
-                className="flex items-center gap-2 px-4 py-2.5 gradient-orange rounded-md text-white text-sm font-semibold uppercase tracking-wide hover:brightness-110 transition-all cursor-pointer"
-            >
-              <Plus size={16} />
-              <span className="hidden sm:inline">Novo Membro</span>
-            </button>
+            {podeRegistar && (
+                <button
+                    onClick={() => openModal("add")}
+                    className="flex items-center gap-2 px-4 py-2.5 gradient-orange rounded-md text-white text-sm font-semibold uppercase tracking-wide hover:brightness-110 transition-all cursor-pointer"
+                >
+                  <Plus size={16} />
+                  <span className="hidden sm:inline">Novo Membro</span>
+                </button>
+            )}
           </div>
         </div>
 
@@ -429,8 +438,8 @@ export default function Members() {
                         <td className="px-4 py-3">
                           <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                             <button onClick={() => openModal("view", m)} className="p-1.5 text-[#B0AEAA] hover:text-[#3B82F6] transition-colors cursor-pointer"><Eye size={14} /></button>
-                            <button onClick={() => openModal("edit", m)} className="p-1.5 text-[#B0AEAA] hover:text-[#FF6B00] transition-colors cursor-pointer"><Edit2 size={14} /></button>
-                            <button onClick={() => handleDelete(m.id)} className="p-1.5 text-[#B0AEAA] hover:text-[#EF4444] transition-colors cursor-pointer"><Trash2 size={14} /></button>
+                            {podeGerir && <button onClick={() => openModal("edit", m)} className="p-1.5 text-[#B0AEAA] hover:text-[#FF6B00] transition-colors cursor-pointer"><Edit2 size={14} /></button>}
+                            {podeGerir && <button onClick={() => handleDelete(m.id)} className="p-1.5 text-[#B0AEAA] hover:text-[#EF4444] transition-colors cursor-pointer"><Trash2 size={14} /></button>}
                           </div>
                         </td>
                       </tr>
@@ -460,7 +469,7 @@ export default function Members() {
                 </div>
                 <div className="p-5 space-y-4">
                   {modalMode === "view" && selectedMembro ? (
-                      <ViewMembro membro={selectedMembro} onChangePlano={() => openPlanoModal(selectedMembro)} />
+                      <ViewMembro membro={selectedMembro} podeTrocarPlano={podeTrocarPlano} onChangePlano={() => openPlanoModal(selectedMembro)} />
                   ) : modalMode === "plano" && selectedMembro ? (
                       <div className="space-y-4">
                         <p className="text-[#B0AEAA] text-sm">
@@ -618,7 +627,7 @@ export default function Members() {
                           </div>
                         </div>
 
-                        {modalMode === "add" && (
+                        {modalMode === "add" && podeTrocarPlano && (
                             <div className="grid grid-cols-2 gap-3">
                               <div>
                                 <label className="block text-xs font-semibold text-[#B0AEAA] uppercase mb-1.5">Plano</label>
@@ -648,7 +657,7 @@ export default function Members() {
                             </div>
                         )}
 
-                        {modalMode === "add" && planoNovo && (
+                        {modalMode === "add" && podeTrocarPlano && planoNovo && (
                             <div>
                               <label className="block text-xs font-semibold text-[#B0AEAA] uppercase mb-1.5">Método de Pagamento</label>
                               <select
@@ -707,7 +716,7 @@ export default function Members() {
   );
 }
 
-function ViewMembro({ membro, onChangePlano }: { membro: Membro; onChangePlano: () => void }) {
+function ViewMembro({ membro, podeTrocarPlano, onChangePlano }: { membro: Membro; podeTrocarPlano: boolean; onChangePlano: () => void }) {
   return (
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-4">
@@ -724,12 +733,14 @@ function ViewMembro({ membro, onChangePlano }: { membro: Membro; onChangePlano: 
               <p className="text-[#B0AEAA] text-sm">{membro.email}</p>
             </div>
           </div>
-          <button
-              onClick={onChangePlano}
-              className="shrink-0 px-3 py-2 bg-[rgba(255,107,0,0.1)] border border-[#FF6B00] text-[#FF6B00] text-xs font-semibold uppercase rounded-md hover:bg-[rgba(255,107,0,0.2)] transition-all cursor-pointer"
-          >
-            {membro.plano_nome ? "Trocar Plano" : "Atribuir Plano"}
-          </button>
+          {podeTrocarPlano && (
+              <button
+                  onClick={onChangePlano}
+                  className="shrink-0 px-3 py-2 bg-[rgba(255,107,0,0.1)] border border-[#FF6B00] text-[#FF6B00] text-xs font-semibold uppercase rounded-md hover:bg-[rgba(255,107,0,0.2)] transition-all cursor-pointer"
+              >
+                {membro.plano_nome ? "Trocar Plano" : "Atribuir Plano"}
+              </button>
+          )}
         </div>
         <div className="grid grid-cols-2 gap-3">
           <InfoBox label="Plano" value={membro.plano_nome ?? "-"} />

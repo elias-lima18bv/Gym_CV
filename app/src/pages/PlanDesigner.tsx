@@ -1,220 +1,313 @@
-import {useState} from "react";
-import {useApp} from "@/context/AppContext";
-import {Check, Edit2, Layers, Plus, ToggleLeft, ToggleRight, X} from "lucide-react";
-import {formatCVE} from "@/lib/utils";
-import {gymAreas} from "@/data/mockData";
-import {toast} from "sonner";
-import type {MembershipPlan} from "@/data/types";
+import { useEffect, useState } from "react";
+import { Check, Edit2, Layers, Plus, ToggleLeft, ToggleRight } from "lucide-react";
+import { toast } from "sonner";
+import Modal from "@/components/Modal";
+import { api } from "@/services/api";
+import type { AreaGinasio, CicloPlano, PlanoGestao } from "@/services/api";
+import { formatCVE } from "@/lib/utils";
+import { CICLOS_PLANO, CORES_PLANO, rotuloCiclo, sufixoCiclo } from "@/lib/planos";
 
-const billingCycles = [
-  { key: "monthly", label: "Mensal" },
-  { key: "quarterly", label: "Trimestral" },
-  { key: "yearly", label: "Anual" },
-];
+type Erros = Partial<Record<"nome" | "preco" | "areas", string>>;
 
-const colorOptions = ["#FF6B00", "#3B82F6", "#22C55E", "#EF4444", "#8B5CF6", "#F59E0B", "#EC4899", "#14B8A6"];
+const MAX_NOME = 60;
+const inputClass =
+    "w-full bg-[#2B2B2B] border border-[#4A4A4A] rounded-md px-3 py-2.5 text-sm text-[#F2F2F2] focus:outline-none focus:border-[#FF6B00]";
+const labelClass = "block text-xs font-semibold text-[#B0AEAA] uppercase mb-1.5";
 
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return <p className="text-red-500 text-xs mt-1">{message}</p>;
+}
+
+// Planos de adesão, lidos da base de dados (tabela "planos"). O preço é o valor cobrado em cada ciclo
+// (mensal = 30 dias, trimestral = 90, anual = 365). As áreas são as que o plano dá acesso.
 export default function PlanDesigner() {
-  const { plans, addPlan, updatePlan } = useApp();
-  const [showModal, setShowModal] = useState(false);
-  const [editingPlan, setEditingPlan] = useState<MembershipPlan | null>(null);
-  const [formData, setFormData] = useState<Partial<MembershipPlan>>({
-    name: "",
-    description: "",
-    price: 0,
-    billingCycle: "monthly",
-    areas: [],
-    active: true,
-    color: "#FF6B00",
-  });
+  const [planos, setPlanos] = useState<PlanoGestao[] | null>(null);
+  const [areas, setAreas] = useState<AreaGinasio[]>([]);
+  const [erroCarga, setErroCarga] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [acaoEmCurso, setAcaoEmCurso] = useState<number | null>(null);
 
-  const openModal = (plan?: MembershipPlan) => {
-    if (plan) {
-      setEditingPlan(plan);
-      setFormData({ ...plan });
-    } else {
-      setEditingPlan(null);
-      setFormData({
-        name: "",
-        description: "",
-        price: 0,
-        billingCycle: "monthly",
-        areas: [],
-        active: true,
-        color: "#FF6B00",
-      });
-    }
+  const [showModal, setShowModal] = useState(false);
+  const [editando, setEditando] = useState<PlanoGestao | null>(null);
+  const [nome, setNome] = useState("");
+  const [descricao, setDescricao] = useState("");
+  const [preco, setPreco] = useState("");
+  const [ciclo, setCiclo] = useState<CicloPlano | "">("mensal");
+  const [cor, setCor] = useState(CORES_PLANO[0]);
+  const [areasEscolhidas, setAreasEscolhidas] = useState<string[]>([]);
+  const [erros, setErros] = useState<Erros>({});
+  const [erroGeral, setErroGeral] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelado = false;
+    Promise.all([api.getPlanosGestao(), api.getAreas()])
+        .then(([listaPlanos, listaAreas]) => {
+          if (cancelado) return;
+          setPlanos(listaPlanos);
+          setAreas(listaAreas);
+          setErroCarga(false);
+        })
+        .catch((err: unknown) => {
+          if (cancelado) return;
+          setErroCarga(true);
+          toast.error(err instanceof Error ? err.message : "Erro ao carregar os planos");
+        });
+    return () => {
+      cancelado = true;
+    };
+  }, [refreshKey]);
+
+  const recarregar = () => setRefreshKey((k) => k + 1);
+  const nomeDaArea = (id: string) => areas.find((a) => a.id === id)?.nome ?? id;
+
+  const abrirModal = (plano?: PlanoGestao) => {
+    setEditando(plano ?? null);
+    setNome(plano?.nome ?? "");
+    setDescricao(plano?.descricao ?? "");
+    setPreco(plano ? String(plano.preco) : "");
+    setCiclo(plano ? (plano.ciclo ?? "") : "mensal"); // "" = manter a duração atual (fora do normal)
+    setCor(plano?.cor ?? CORES_PLANO[0]);
+    setAreasEscolhidas(plano?.areas ?? []);
+    setErros({});
+    setErroGeral("");
     setShowModal(true);
   };
 
-  const handleSave = () => {
-    if (!formData.name || !formData.description || !formData.price || (formData.areas ?? []).length === 0) {
-      toast.error("Preencha todos os campos obrigatórios");
-      return;
-    }
-    if (editingPlan) {
-      updatePlan(editingPlan.id, formData);
-      toast.success("Plano atualizado!");
-    } else {
-      addPlan(formData as Omit<MembershipPlan, "id" | "membersCount">);
-      toast.success("Plano criado com sucesso!");
-    }
-    setShowModal(false);
+  const alternarArea = (id: string) => {
+    setAreasEscolhidas((atuais) => (atuais.includes(id) ? atuais.filter((a) => a !== id) : [...atuais, id]));
   };
 
-  const toggleArea = (areaId: string) => {
-    const current = formData.areas ?? [];
-    if (current.includes(areaId)) {
-      setFormData({ ...formData, areas: current.filter((a) => a !== areaId) });
-    } else {
-      setFormData({ ...formData, areas: [...current, areaId] });
+  const guardar = async () => {
+    const novos: Erros = {};
+    if (nome.trim().length < 3 || nome.trim().length > MAX_NOME) novos.nome = `O nome deve ter entre 3 e ${MAX_NOME} caracteres`;
+    const valor = Number(preco.replace(",", "."));
+    if (!preco.trim() || !Number.isFinite(valor) || valor <= 0) novos.preco = "Indique um preço maior que zero";
+    if (areasEscolhidas.length === 0) novos.areas = "Escolha pelo menos uma área de acesso";
+    setErros(novos);
+    setErroGeral("");
+    if (Object.keys(novos).length > 0) return;
+
+    const payload = { nome: nome.trim(), descricao: descricao.trim(), preco: valor, ciclo: ciclo || undefined, areas: areasEscolhidas, cor };
+    setSaving(true);
+    try {
+      if (editando) {
+        await api.updatePlano(editando.id, payload);
+        toast.success("Plano atualizado!");
+      } else {
+        await api.createPlano(payload);
+        toast.success("Plano criado com sucesso!");
+      }
+      setShowModal(false);
+      recarregar();
+    } catch (err: unknown) {
+      const mensagem = err instanceof Error ? err.message : "Erro ao guardar o plano";
+      setErroGeral(mensagem);
+      toast.error(mensagem);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const alternarEstado = async (plano: PlanoGestao) => {
+    const ativo = plano.status !== "inativo";
+    setAcaoEmCurso(plano.id);
+    try {
+      await api.ativarPlano(plano.id, !ativo);
+      toast.success(ativo ? "Plano desativado" : "Plano ativado");
+      recarregar();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "Erro ao alterar o estado do plano");
+    } finally {
+      setAcaoEmCurso(null);
     }
   };
 
   return (
-    <div className="p-4 lg:p-6 animate-fade-in">
-      <div className="flex justify-between items-center mb-5">
-        <p className="text-[#B0AEAA] text-sm">{plans.length} plano{plans.length !== 1 ? "s" : ""} configurado{plans.length !== 1 ? "s" : ""}</p>
-        <button
-          onClick={() => openModal()}
-          className="flex items-center gap-2 px-4 py-2.5 gradient-orange rounded-md text-white text-sm font-semibold uppercase tracking-wide hover:brightness-110 transition-all cursor-pointer"
-        >
-          <Plus size={16} />
-          <span className="hidden sm:inline">Novo Plano</span>
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {plans.map((plan) => (
-          <div
-            key={plan.id}
-            className="bg-[#353535] border border-[#4A4A4A] rounded-xl p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[rgba(255,107,0,0.2)] hover:shadow-lg group"
+      <div className="p-4 lg:p-6 animate-fade-in">
+        <div className="flex justify-between items-center mb-5">
+          <p className="text-[#B0AEAA] text-sm">
+            {planos === null ? "" : `${planos.length} plano${planos.length !== 1 ? "s" : ""} configurado${planos.length !== 1 ? "s" : ""}`}
+          </p>
+          <button
+              onClick={() => abrirModal()}
+              className="flex items-center gap-2 px-4 py-2.5 gradient-orange rounded-md text-white text-sm font-semibold uppercase tracking-wide hover:brightness-110 transition-all cursor-pointer"
           >
-            <div className="flex items-start justify-between mb-3">
-              <div className="flex items-center gap-3">
-                <div
-                  className="w-10 h-10 rounded-[4px] flex items-center justify-center"
-                  style={{ backgroundColor: `${plan.color}20`, border: `2px solid ${plan.color}` }}
-                >
-                  <Layers size={18} style={{ color: plan.color }} />
-                </div>
-                <div>
-                  <h3 className="text-[#F2F2F2] font-semibold">{plan.name}</h3>
-                  <p className="text-[#B0AEAA] text-xs">{billingCycles.find((c) => c.key === plan.billingCycle)?.label}</p>
-                </div>
-              </div>
-              <button onClick={() => openModal(plan)} className="p-1.5 text-[#B0AEAA] hover:text-[#FF6B00] transition-colors opacity-0 group-hover:opacity-100 cursor-pointer">
-                <Edit2 size={14} />
-              </button>
-            </div>
+            <Plus size={16} />
+            <span className="hidden sm:inline">Novo Plano</span>
+          </button>
+        </div>
 
-            <p className="text-[#B0AEAA] text-sm mb-3">{plan.description}</p>
-
-            <div className="flex items-baseline gap-1 mb-3">
-              <span className="text-[#FF6B00] font-bold text-2xl font-mono-cve">{formatCVE(plan.price)}</span>
-              <span className="text-[#B0AEAA] text-xs">/ {billingCycles.find((c) => c.key === plan.billingCycle)?.label.toLowerCase()}</span>
-            </div>
-
-            <div className="flex flex-wrap gap-1 mb-3">
-              {plan.areas.map((areaId) => {
-                const area = gymAreas.find((a) => a.id === areaId);
+        {erroCarga && planos === null ? (
+            <p className="text-red-500 text-sm text-center py-10">Não foi possível carregar os planos. Recarregue a página e tente outra vez.</p>
+        ) : planos === null ? (
+            <p className="text-[#B0AEAA] text-sm text-center py-10">Carregando...</p>
+        ) : planos.length === 0 ? (
+            <p className="text-[#B0AEAA] text-sm text-center py-10">Ainda não há planos. Use &quot;Novo Plano&quot; para criar o primeiro.</p>
+        ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {planos.map((plano) => {
+                const ativo = plano.status !== "inativo";
                 return (
-                  <span key={areaId} className="px-2 py-0.5 bg-[#2B2B2B] border border-[#4A4A4A] rounded text-[#B0AEAA] text-[10px]">
-                    {area?.name ?? areaId}
+                    <div
+                        key={plano.id}
+                        className={`bg-[#353535] border border-[#4A4A4A] rounded-xl p-5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[rgba(255,107,0,0.2)] hover:shadow-lg group ${ativo ? "" : "opacity-60"}`}
+                    >
+                      <div className="flex items-start justify-between mb-3">
+                        <div className="flex items-center gap-3">
+                          <div className="w-10 h-10 rounded-[4px] flex items-center justify-center" style={{ backgroundColor: `${plano.cor}20`, border: `2px solid ${plano.cor}` }}>
+                            <Layers size={18} style={{ color: plano.cor }} />
+                          </div>
+                          <div>
+                            <h3 className="text-[#F2F2F2] font-semibold">{plano.nome}</h3>
+                            <p className="text-[#B0AEAA] text-xs">
+                              {rotuloCiclo(plano)}
+                              {!ativo && " · Inativo"}
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                            onClick={() => abrirModal(plano)}
+                            aria-label={`Editar o plano ${plano.nome}`}
+                            className="p-1.5 text-[#B0AEAA] hover:text-[#FF6B00] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+                        >
+                          <Edit2 size={14} />
+                        </button>
+                      </div>
+
+                      {plano.descricao && <p className="text-[#B0AEAA] text-sm mb-3">{plano.descricao}</p>}
+
+                      <div className="flex items-baseline gap-1 mb-3">
+                        <span className="text-[#FF6B00] font-bold text-2xl font-mono-cve">{formatCVE(plano.preco)}</span>
+                        <span className="text-[#B0AEAA] text-xs">/ {sufixoCiclo(plano)}</span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1 mb-3">
+                        {plano.areas.length === 0 ? (
+                            <span className="text-[#B0AEAA] text-[10px]">Sem áreas definidas: acesso a todas</span>
+                        ) : (
+                            plano.areas.map((id) => (
+                                <span key={id} className="px-2 py-0.5 bg-[#2B2B2B] border border-[#4A4A4A] rounded text-[#B0AEAA] text-[10px]">
+                        {nomeDaArea(id)}
+                      </span>
+                            ))
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between pt-3 border-t border-[#4A4A4A]">
+                  <span className="text-[#B0AEAA] text-xs">
+                    {plano.membros} membro{plano.membros !== 1 ? "s" : ""}
                   </span>
+                        <button
+                            onClick={() => alternarEstado(plano)}
+                            disabled={acaoEmCurso === plano.id}
+                            aria-label={ativo ? `Desativar o plano ${plano.nome}` : `Ativar o plano ${plano.nome}`}
+                            aria-pressed={ativo}
+                            className="cursor-pointer disabled:opacity-50"
+                        >
+                          {ativo ? <ToggleRight size={22} className="text-[#22C55E]" /> : <ToggleLeft size={22} className="text-[#4A4A4A]" />}
+                        </button>
+                      </div>
+                    </div>
                 );
               })}
             </div>
+        )}
 
-            <div className="flex items-center justify-between pt-3 border-t border-[#4A4A4A]">
-              <span className="text-[#B0AEAA] text-xs">{plan.membersCount} membro{plan.membersCount !== 1 ? "s" : ""}</span>
-              <button
-                onClick={() => updatePlan(plan.id, { active: !plan.active })}
-                className="cursor-pointer"
-              >
-                {plan.active ? (
-                  <ToggleRight size={22} className="text-[#22C55E]" />
-                ) : (
-                  <ToggleLeft size={22} className="text-[#4A4A4A]" />
-                )}
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Modal */}
-      {showModal && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-          <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowModal(false)} />
-          <div className="relative bg-[#353535] border border-[#4A4A4A] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto animate-scale-in scrollbar-thin">
-            <div className="flex items-center justify-between p-5 border-b border-[#4A4A4A]">
-              <h3 className="text-[#F2F2F2] font-semibold text-lg">{editingPlan ? "Editar Plano" : "Novo Plano"}</h3>
-              <button onClick={() => setShowModal(false)} className="p-1 text-[#B0AEAA] hover:text-[#F2F2F2] cursor-pointer"><X size={20} /></button>
-            </div>
-            <div className="p-5 space-y-4">
+        {showModal && (
+            <Modal
+                titulo={editando ? "Editar Plano" : "Novo Plano"}
+                onClose={() => setShowModal(false)}
+                rodape={
+                  <>
+                    <button onClick={() => setShowModal(false)} className="px-4 py-2.5 border border-[#4A4A4A] rounded-md text-sm font-medium text-[#B0AEAA] cursor-pointer hover:bg-[#404040]">
+                      Cancelar
+                    </button>
+                    <button
+                        onClick={guardar}
+                        disabled={saving}
+                        className="px-5 py-2.5 gradient-orange rounded-md text-white text-sm font-semibold cursor-pointer hover:brightness-110 disabled:opacity-50"
+                    >
+                      {saving ? "A guardar..." : editando ? "Guardar" : "Criar Plano"}
+                    </button>
+                  </>
+                }
+            >
               <div>
-                <label className="block text-xs font-semibold text-[#B0AEAA] uppercase mb-1.5">Nome *</label>
-                <input type="text" value={formData.name ?? ""} onChange={(e) => setFormData({ ...formData, name: e.target.value })} className="w-full bg-[#2B2B2B] border border-[#4A4A4A] rounded-md px-3 py-2.5 text-sm text-[#F2F2F2] focus:outline-none focus:border-[#FF6B00]" placeholder="Ex: Premium" />
+                <label htmlFor="plano-nome" className={labelClass}>Nome *</label>
+                <input id="plano-nome" type="text" value={nome} onChange={(e) => setNome(e.target.value)} className={inputClass} placeholder="Ex: Premium" />
+                <FieldError message={erros.nome} />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#B0AEAA] uppercase mb-1.5">Descricao *</label>
-                <input type="text" value={formData.description ?? ""} onChange={(e) => setFormData({ ...formData, description: e.target.value })} className="w-full bg-[#2B2B2B] border border-[#4A4A4A] rounded-md px-3 py-2.5 text-sm text-[#F2F2F2] focus:outline-none focus:border-[#FF6B00]" placeholder="Descricao do plano" />
+                <label htmlFor="plano-descricao" className={labelClass}>Descrição</label>
+                <input id="plano-descricao" type="text" value={descricao} onChange={(e) => setDescricao(e.target.value)} className={inputClass} placeholder="Descrição do plano" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#B0AEAA] uppercase mb-1.5">Preco (CVE) *</label>
-                  <input type="number" value={formData.price ?? 0} onChange={(e) => setFormData({ ...formData, price: Number(e.target.value) })} className="w-full bg-[#2B2B2B] border border-[#4A4A4A] rounded-md px-3 py-2.5 text-sm text-[#F2F2F2] focus:outline-none focus:border-[#FF6B00] font-mono-cve" />
+                  <label htmlFor="plano-preco" className={labelClass}>Preço (CVE) *</label>
+                  <input id="plano-preco" type="number" min="0" step="0.01" value={preco} onChange={(e) => setPreco(e.target.value)} className={`${inputClass} font-mono-cve`} />
+                  <FieldError message={erros.preco} />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#B0AEAA] uppercase mb-1.5">Ciclo</label>
-                  <select value={formData.billingCycle ?? "monthly"} onChange={(e) => setFormData({ ...formData, billingCycle: e.target.value as MembershipPlan["billingCycle"] })} className="w-full bg-[#2B2B2B] border border-[#4A4A4A] rounded-md px-3 py-2.5 text-sm text-[#F2F2F2] focus:outline-none focus:border-[#FF6B00] cursor-pointer">
-                    {billingCycles.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
+                  <label htmlFor="plano-ciclo" className={labelClass}>Ciclo</label>
+                  <select id="plano-ciclo" value={ciclo} onChange={(e) => setCiclo(e.target.value as CicloPlano | "")} className={`${inputClass} cursor-pointer`}>
+                    {editando && editando.ciclo === null && <option value="">Atual ({editando.duracao_dias} dias)</option>}
+                    {CICLOS_PLANO.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                    ))}
                   </select>
                 </div>
               </div>
+              <p className="text-[#B0AEAA] text-xs -mt-2">O preço é o valor cobrado em cada ciclo. Quem já tem este plano mantém o valor que pagou.</p>
               <div>
-                <label className="block text-xs font-semibold text-[#B0AEAA] uppercase mb-1.5">Cor</label>
+                <span className={labelClass}>Cor</span>
                 <div className="flex gap-2 flex-wrap">
-                  {colorOptions.map((c) => (
-                    <button
-                      key={c}
-                      onClick={() => setFormData({ ...formData, color: c })}
-                      className={`w-8 h-8 rounded-full transition-all cursor-pointer ${
-                        formData.color === c ? "ring-2 ring-white ring-offset-2 ring-offset-[#353535] scale-110" : ""
-                      }`}
-                      style={{ backgroundColor: c }}
-                    />
+                  {CORES_PLANO.map((c) => (
+                      <button
+                          key={c}
+                          type="button"
+                          onClick={() => setCor(c)}
+                          aria-label={`Cor ${c}`}
+                          aria-pressed={cor === c}
+                          className={`w-8 h-8 rounded-full transition-all cursor-pointer ${cor === c ? "ring-2 ring-white ring-offset-2 ring-offset-[#353535] scale-110" : ""}`}
+                          style={{ backgroundColor: c }}
+                      />
                   ))}
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-[#B0AEAA] uppercase mb-1.5">Areas de Acesso *</label>
-                <div className="grid grid-cols-2 gap-2">
-                  {gymAreas.map((area) => (
-                    <button
-                      key={area.id}
-                      onClick={() => toggleArea(area.id)}
-                      className={`flex items-center gap-2 p-2.5 rounded-md text-xs font-medium transition-all cursor-pointer border ${
-                        (formData.areas ?? []).includes(area.id)
-                          ? "border-[#FF6B00] bg-[rgba(255,107,0,0.1)] text-[#FF6B00]"
-                          : "border-[#4A4A4A] bg-[#2B2B2B] text-[#B0AEAA]"
-                      }`}
-                    >
-                      {(formData.areas ?? []).includes(area.id) && <Check size={12} />}
-                      {area.name}
-                    </button>
-                  ))}
-                </div>
+                <span className={labelClass}>Áreas de acesso *</span>
+                {areas.length === 0 ? (
+                    <p className="text-[#F59E0B] text-xs">Ainda não há áreas. Crie-as primeiro na página &quot;Áreas&quot;.</p>
+                ) : (
+                    <div className="grid grid-cols-2 gap-2">
+                      {areas.map((area) => {
+                        const escolhida = areasEscolhidas.includes(area.id);
+                        return (
+                            <button
+                                key={area.id}
+                                type="button"
+                                onClick={() => alternarArea(area.id)}
+                                aria-pressed={escolhida}
+                                className={`flex items-center gap-2 p-2.5 rounded-md text-xs font-medium transition-all cursor-pointer border ${
+                                    escolhida ? "border-[#FF6B00] bg-[rgba(255,107,0,0.1)] text-[#FF6B00]" : "border-[#4A4A4A] bg-[#2B2B2B] text-[#B0AEAA]"
+                                }`}
+                            >
+                              {escolhida && <Check size={12} />}
+                              {area.nome}
+                            </button>
+                        );
+                      })}
+                    </div>
+                )}
+                <FieldError message={erros.areas} />
               </div>
-            </div>
-            <div className="flex justify-end gap-3 p-5 border-t border-[#4A4A4A]">
-              <button onClick={() => setShowModal(false)} className="px-4 py-2.5 border border-[#4A4A4A] rounded-md text-sm font-medium text-[#B0AEAA] cursor-pointer hover:bg-[#404040]">Cancelar</button>
-              <button onClick={handleSave} className="px-5 py-2.5 gradient-orange rounded-md text-white text-sm font-semibold cursor-pointer hover:brightness-110">{editingPlan ? "Guardar" : "Criar Plano"}</button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+              {erroGeral && <p className="text-red-500 text-sm">{erroGeral}</p>}
+            </Modal>
+        )}
+      </div>
   );
 }

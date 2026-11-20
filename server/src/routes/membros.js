@@ -10,7 +10,7 @@ const { gerarPin, gerarQrCode, gerarSenhaTemporaria } = require('../utils/creden
 const { criarAssinaturaComPagamento } = require('../utils/assinaturas');
 const { metodoPagamentoValido } = require('../utils/metodosPagamento');
 
-const PERFIL_MEMBRO = 7; // mesma constante já usada em dashboard.js
+const { PERFIL_MEMBRO } = require('../utils/perfis');
 
 const UPLOAD_DIR = path.join(__dirname, '..', '..', 'uploads', 'photos');
 if (!fs.existsSync(UPLOAD_DIR)) {
@@ -70,21 +70,36 @@ router.get('/', auth, async (req, res) => {
     try {
         const { rows } = await pool.query(
             `SELECT
-           u.id, u.nome, u.email, u.telefone, u.foto_url, u.status,
-           u.bi, u.data_nascimento, u.genero, u.qr_code, u.pin_checkin, u.created_at,
-           a.id AS assinatura_id, a.data_inicio, a.data_fim, a.status AS assinatura_status,
-           p.id AS plano_id, p.nome AS plano_nome
-       FROM usuarios u
-                LEFT JOIN LATERAL (
-           SELECT * FROM assinaturas
-           WHERE membro_id = u.id
-           ORDER BY (status = 'ativa') DESC, created_at DESC
-               LIMIT 1
+                 u.id, u.nome, u.email, u.telefone, u.foto_url, u.status,
+                 u.bi, u.data_nascimento, u.genero, u.qr_code, u.pin_checkin, u.created_at,
+                 a.id AS assinatura_id, a.data_inicio, a.data_fim, a.status AS assinatura_status,
+                 p.id AS plano_id, p.nome AS plano_nome
+             FROM usuarios u
+                      LEFT JOIN LATERAL (
+                 SELECT * FROM assinaturas
+                 WHERE membro_id = u.id
+                 ORDER BY (status = 'ativa') DESC, created_at DESC
+                     LIMIT 1
            ) a ON true
-                LEFT JOIN planos p ON p.id = a.plano_id
-       WHERE u.gym_id = $1 AND u.perfil_id = $2
-       ORDER BY u.created_at DESC`,
+                 LEFT JOIN planos p ON p.id = a.plano_id
+             WHERE u.gym_id = $1 AND u.perfil_id = $2
+             ORDER BY u.created_at DESC`,
             [gymId, PERFIL_MEMBRO]
+        );
+        res.json(rows);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Erro ao buscar membros' });
+    }
+});
+
+// GET /api/membros/opcoes — lista leve (id, nome, estado) para os seletores de atleta/membro.
+// Não traz dados pessoais (BI, telefone, PIN, QR code), por isso pode ser vista por quem não vê a ficha completa.
+router.get('/opcoes', auth, async (req, res) => {
+    try {
+        const { rows } = await pool.query(
+            `SELECT id, nome, status FROM usuarios WHERE gym_id = $1 AND perfil_id = $2 ORDER BY nome`,
+            [req.user.gym_id, PERFIL_MEMBRO]
         );
         res.json(rows);
     } catch (err) {
@@ -117,6 +132,12 @@ router.post('/', auth, (req, res) => {
             return res.status(400).json({ error: 'Método de pagamento inválido' });
         }
 
+        // Atribuir plano cria assinatura e pagamento: só quem pode gerir assinaturas (req.pode vem do portão de acesso)
+        if (plano_id && typeof req.pode === 'function' && !req.pode('assinaturas.gerir')) {
+            if (req.file) fs.unlink(req.file.path, () => {});
+            return res.status(403).json({ error: 'Sem permissão para atribuir planos' });
+        }
+
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
@@ -141,10 +162,10 @@ router.post('/', auth, (req, res) => {
 
             const novoUsuario = await client.query(
                 `INSERT INTO usuarios
-         (nome, email, telefone, senha_hash, data_nascimento, genero, bi, gym_id, perfil_id,
-          status, email_verificado, foto_url, qr_code, pin_checkin, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false,$11,$12,$13,NOW(),NOW())
-         RETURNING id, nome, email, telefone, status, foto_url, qr_code, pin_checkin, created_at`,
+                 (nome, email, telefone, senha_hash, data_nascimento, genero, bi, gym_id, perfil_id,
+                  status, email_verificado, foto_url, qr_code, pin_checkin, created_at, updated_at)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,false,$11,$12,$13,NOW(),NOW())
+                     RETURNING id, nome, email, telefone, status, foto_url, qr_code, pin_checkin, created_at`,
                 [nome.trim(), email, telefone, senha_hash, data_nascimento, genero, bi, gymId, PERFIL_MEMBRO,
                     status, fotoUrl, qrCode, pinCheckin]
             );
@@ -195,49 +216,66 @@ router.put('/:id', auth, (req, res) => {
         }
 
         const { id } = req.params;
+        const gymId = req.user.gym_id;
         const { nome, email, telefone, bi, data_nascimento, genero, status } = req.body;
+        // Se o pedido for recusado, a foto que acabou de ser enviada não fica esquecida no disco
+        const descartarFotoNova = () => { if (req.file) fs.unlink(req.file.path, () => {}); };
 
+        if (!/^\d+$/.test(id)) {
+            descartarFotoNova();
+            return res.status(400).json({ error: 'Membro inválido' });
+        }
         const erroValidacao = validarMembro({ nome, email, telefone, bi, data_nascimento, genero });
         if (erroValidacao) {
+            descartarFotoNova();
             return res.status(400).json({ error: erroValidacao });
         }
 
         try {
+            // Só se pode editar um MEMBRO (perfil 7) do próprio ginásio
+            const { rows: atual } = await pool.query(
+                'SELECT foto_url FROM usuarios WHERE id = $1 AND gym_id = $2 AND perfil_id = $3',
+                [id, gymId, PERFIL_MEMBRO]
+            );
+            if (atual.length === 0) {
+                descartarFotoNova();
+                return res.status(404).json({ error: 'Membro não encontrado' });
+            }
+
             const conflito = await pool.query(
-                `SELECT id, email, nome FROM usuarios 
-         WHERE (email = $1 OR LOWER(nome) = LOWER($2)) AND id != $3`,
+                `SELECT id, email, nome FROM usuarios
+                 WHERE (email = $1 OR LOWER(nome) = LOWER($2)) AND id != $3`,
                 [email, nome.trim(), id]
             );
             if (conflito.rows.length > 0) {
+                descartarFotoNova();
                 const jaExiste = conflito.rows[0];
                 const msg = jaExiste.email === email ? 'Email já cadastrado' : 'Já existe um membro cadastrado com esse nome';
                 return res.status(409).json({ error: msg });
             }
 
-            let fotoUrl;
-            if (req.file) {
-                const { rows: atual } = await pool.query('SELECT foto_url FROM usuarios WHERE id = $1', [id]);
-                const fotoAntiga = atual[0]?.foto_url;
-                fotoUrl = `/uploads/photos/${req.file.filename}`;
-                if (fotoAntiga && fotoAntiga.startsWith('/uploads/photos/')) {
-                    fs.unlink(path.join(__dirname, '..', '..', fotoAntiga), () => {});
-                }
-            }
-
+            const fotoUrl = req.file ? `/uploads/photos/${req.file.filename}` : null;
             const { rows } = await pool.query(
                 `UPDATE usuarios SET
-             nome = $1, email = $2, telefone = $3, bi = $4, data_nascimento = $5,
-             genero = $6, status = $7, foto_url = COALESCE($8, foto_url), updated_at = NOW()
-         WHERE id = $9
-         RETURNING id, nome, email, telefone, status, foto_url, bi, data_nascimento, genero`,
-                [nome.trim(), email, telefone, bi, data_nascimento, genero, status, fotoUrl ?? null, id]
+                                     nome = $1, email = $2, telefone = $3, bi = $4, data_nascimento = $5,
+                                     genero = $6, status = $7, foto_url = COALESCE($8, foto_url), updated_at = NOW()
+                 WHERE id = $9 AND gym_id = $10 AND perfil_id = $11
+                     RETURNING id, nome, email, telefone, status, foto_url, bi, data_nascimento, genero`,
+                [nome.trim(), email, telefone, bi, data_nascimento, genero, status, fotoUrl, id, gymId, PERFIL_MEMBRO]
             );
 
             if (rows.length === 0) {
+                descartarFotoNova();
                 return res.status(404).json({ error: 'Membro não encontrado' });
+            }
+            // Só agora, com a atualização feita, se apaga a foto antiga
+            const fotoAntiga = atual[0].foto_url;
+            if (req.file && fotoAntiga && fotoAntiga.startsWith('/uploads/photos/')) {
+                fs.unlink(path.join(__dirname, '..', '..', fotoAntiga), () => {});
             }
             res.json(rows[0]);
         } catch (err) {
+            descartarFotoNova();
             console.error(err);
             res.status(500).json({ error: 'Erro ao atualizar membro' });
         }
@@ -247,10 +285,13 @@ router.put('/:id', auth, (req, res) => {
 // DELETE /api/membros/:id — soft delete (mantém histórico de checkins/pagamentos)
 router.delete('/:id', auth, async (req, res) => {
     const { id } = req.params;
+    if (!/^\d+$/.test(id)) return res.status(400).json({ error: 'Membro inválido' });
     try {
+        // Só desativa um MEMBRO (perfil 7) do próprio ginásio: nunca alguém da equipa nem de outro ginásio
         const { rows } = await pool.query(
-            `UPDATE usuarios SET status = 'inativo', updated_at = NOW() WHERE id = $1 RETURNING id`,
-            [id]
+            `UPDATE usuarios SET status = 'inativo', updated_at = NOW()
+             WHERE id = $1 AND gym_id = $2 AND perfil_id = $3 RETURNING id`,
+            [id, req.user.gym_id, PERFIL_MEMBRO]
         );
         if (rows.length === 0) {
             return res.status(404).json({ error: 'Membro não encontrado' });

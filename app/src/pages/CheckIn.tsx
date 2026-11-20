@@ -1,16 +1,23 @@
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { Html5QrcodeScanner } from "html5-qrcode";
 import { QrCode, Hash, CheckCircle, XCircle, Camera } from "lucide-react";
 import { formatDateTime } from "@/lib/utils";
 import { toast } from "sonner";
 import { api } from "@/services/api";
-import { gymAreas } from "@/data/mockData";
+import type { AreaGinasio } from "@/services/api";
 
 type CheckInMode = "qr" | "pin";
 type CheckInResult = "idle" | "success" | "error";
 type CheckInType = "entrada" | "saida";
 
 function QrScanner({ onScan }: { onScan: (pin: string) => void }) {
+    // O leitor é criado uma só vez; a ref garante que usa sempre a versão mais recente de onScan
+    // (com a área escolhida), em vez de ficar preso à do primeiro render.
+    const onScanRef = useRef(onScan);
+    useEffect(() => {
+        onScanRef.current = onScan;
+    }, [onScan]);
+
     useEffect(() => {
         const scanner = new Html5QrcodeScanner(
             "qr-reader",
@@ -25,7 +32,7 @@ function QrScanner({ onScan }: { onScan: (pin: string) => void }) {
                 // Evita disparos duplicados enquanto a câmera continua ativa
                 if (hasScanned) return;
                 hasScanned = true;
-                onScan(decodedText);
+                onScanRef.current(decodedText);
                 scanner.clear().catch(() => {});
             },
             () => {
@@ -44,7 +51,9 @@ function QrScanner({ onScan }: { onScan: (pin: string) => void }) {
 
 function CheckIn() {
     const [mode, setMode] = useState<CheckInMode>("qr");
-    const [selectedAreaId, setSelectedAreaId] = useState<string>(gymAreas[0]?.id ?? "");
+    const [areas, setAreas] = useState<AreaGinasio[] | null>(null);
+    const [erroAreas, setErroAreas] = useState(false);
+    const [selectedAreaId, setSelectedAreaId] = useState<string>("");
     const [pin, setPin] = useState("");
     const [result, setResult] = useState<CheckInResult>("idle");
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -56,18 +65,40 @@ function CheckIn() {
         type: CheckInType;
     } | null>(null);
 
-    const selectedArea = gymAreas.find((a) => a.id === selectedAreaId);
+    // Só as áreas abertas aparecem no check-in
+    useEffect(() => {
+        let cancelado = false;
+        api
+            .getAreas()
+            .then((lista) => {
+                if (cancelado) return;
+                const abertas = lista.filter((a) => a.status === "ativo");
+                setAreas(abertas);
+                setSelectedAreaId((atual) => (abertas.some((a) => a.id === atual) ? atual : abertas[0]?.id ?? ""));
+            })
+            .catch((err: unknown) => {
+                if (cancelado) return;
+                setErroAreas(true);
+                setAreas([]);
+                toast.error(err instanceof Error ? err.message : "Erro ao carregar as áreas");
+            });
+        return () => {
+            cancelado = true;
+        };
+    }, []);
+
+    const selectedArea = areas?.find((a) => a.id === selectedAreaId);
 
     const processCheckIn = useCallback(
         async (credencial: string, method: CheckInMode) => {
             setIsSubmitting(true);
             try {
-                const data = await api.checkin(credencial, method);
+                const data = await api.checkin(credencial, method, selectedAreaId || undefined);
 
                 setResult("success");
                 setLastCheckin({
                     name: data.member.name,
-                    area: selectedArea?.name ?? "",
+                    area: selectedArea?.nome ?? "",
                     time: formatDateTime(data.timestamp),
                     type: data.type,
                 });
@@ -93,7 +124,7 @@ function CheckIn() {
                 setIsSubmitting(false);
             }
         },
-        [selectedArea]
+        [selectedArea, selectedAreaId]
     );
 
     const handlePinDigit = useCallback(
@@ -154,10 +185,18 @@ function CheckIn() {
                 {/* Area Selector */}
                 <div className="mb-6">
                     <label className="block text-xs font-semibold text-[#B0AEAA] uppercase mb-2">Área de Acesso</label>
+                    {areas === null ? (
+                        <p className="text-[#B0AEAA] text-xs">Carregando áreas...</p>
+                    ) : areas.length === 0 ? (
+                        <p className="text-[#B0AEAA] text-xs">
+                            {erroAreas ? "Não foi possível carregar as áreas." : "Não há áreas abertas."} O check-in será registado sem área.
+                        </p>
+                    ) : null}
                     <div className="flex flex-wrap gap-2">
-                        {gymAreas.map((area) => (
+                        {(areas ?? []).map((area) => (
                             <button
                                 key={area.id}
+                                aria-pressed={selectedAreaId === area.id}
                                 onClick={() => setSelectedAreaId(area.id)}
                                 className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer ${
                                     selectedAreaId === area.id
@@ -165,7 +204,7 @@ function CheckIn() {
                                         : "bg-[#353535] border border-[#4A4A4A] text-[#B0AEAA] hover:text-[#F2F2F2]"
                                 }`}
                             >
-                                {area.name}
+                                {area.nome}
                             </button>
                         ))}
                     </div>

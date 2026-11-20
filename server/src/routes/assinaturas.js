@@ -4,17 +4,19 @@ const pool = require('../config/db');
 const auth = require('../middleware/auth');
 const { criarAssinaturaComPagamento } = require('../utils/assinaturas');
 const { metodoPagamentoValido } = require('../utils/metodosPagamento');
+const { PERFIL_MEMBRO } = require('../utils/perfis');
 
 // GET /api/assinaturas/membro/:membroId — histórico de assinaturas do membro
 router.get('/membro/:membroId', auth, async (req, res) => {
+    if (!/^\d+$/.test(req.params.membroId)) return res.status(400).json({ error: 'Membro inválido' });
     try {
         const { rows } = await pool.query(
             `SELECT a.*, p.nome AS plano_nome
              FROM assinaturas a
                       JOIN planos p ON p.id = a.plano_id
-             WHERE a.membro_id = $1
+             WHERE a.membro_id = $1 AND a.gym_id = $2
              ORDER BY a.data_inicio DESC`,
-            [req.params.membroId]
+            [req.params.membroId, req.user.gym_id]
         );
         res.json(rows);
     } catch (err) {
@@ -31,16 +33,24 @@ router.post('/', auth, async (req, res) => {
     if (!membro_id || !plano_id) {
         return res.status(400).json({ error: 'membro_id e plano_id são obrigatórios' });
     }
+    if (!Number.isInteger(Number(membro_id)) || !Number.isInteger(Number(plano_id))) {
+        return res.status(400).json({ error: 'membro_id e plano_id inválidos' });
+    }
 
     if (!metodoPagamentoValido(metodo_pagamento)) {
         return res.status(400).json({ error: 'Método de pagamento inválido' });
     }
 
-    const client = await pool.connect();
+    let client;
     try {
+        client = await pool.connect();
         await client.query('BEGIN');
 
-        const membroResult = await client.query('SELECT id FROM usuarios WHERE id = $1', [membro_id]);
+        // Só se pode atribuir plano a um MEMBRO (perfil 7) do próprio ginásio
+        const membroResult = await client.query(
+            'SELECT id FROM usuarios WHERE id = $1 AND gym_id = $2 AND perfil_id = $3',
+            [membro_id, gymId, PERFIL_MEMBRO]
+        );
         if (membroResult.rows.length === 0) {
             await client.query('ROLLBACK');
             return res.status(404).json({ error: 'Membro não encontrado' });
@@ -75,11 +85,11 @@ router.post('/', auth, async (req, res) => {
         await client.query('COMMIT');
         res.status(201).json({ assinatura, pagamento, plano_nome: plano.nome });
     } catch (err) {
-        await client.query('ROLLBACK');
+        if (client) await client.query('ROLLBACK').catch(() => {});
         console.error(err);
         res.status(500).json({ error: 'Erro ao trocar/renovar plano' });
     } finally {
-        client.release();
+        if (client) client.release();
     }
 });
 

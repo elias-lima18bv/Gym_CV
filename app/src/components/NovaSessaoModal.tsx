@@ -6,6 +6,7 @@ import type { ResumoSessoes, Sessao, Treinador } from "@/services/api";
 import SessaoItem from "@/components/SessaoItem";
 import { DURACOES, TIPOS_TREINO } from "@/lib/sessoes";
 import { alterarEstadoSessao } from "@/lib/sessoesAcoes";
+import { useAcessos } from "@/hooks/useAcessos";
 import type { NovoEstado } from "@/lib/sessoesAcoes";
 
 interface MembroOpcao {
@@ -33,6 +34,10 @@ function paraIso(d: Date): string {
 }
 
 export default function NovaSessaoModal({ onClose }: { onClose: () => void }) {
+    const { pode, utilizadorId } = useAcessos();
+    // O treinador só agenda sessões em seu nome (o servidor garante-o): fica escolhido e bloqueado
+    const soAsMinhas = !pode("sessoes.todas");
+    const meuId = soAsMinhas && utilizadorId !== null ? String(utilizadorId) : "";
     const [aba, setAba] = useState<Aba>("agendar");
     const [hoje] = useState(() => paraIso(new Date())); // limite mínimo do campo "Data"
 
@@ -45,7 +50,7 @@ export default function NovaSessaoModal({ onClose }: { onClose: () => void }) {
 
     const [membroId, setMembroId] = useState("");
     const [tipo, setTipo] = useState("");
-    const [treinadorId, setTreinadorId] = useState("");
+    const [treinadorId, setTreinadorId] = useState(meuId);
     const [data, setData] = useState("");
     const [hora, setHora] = useState("");
     const [duracao, setDuracao] = useState("60");
@@ -58,7 +63,7 @@ export default function NovaSessaoModal({ onClose }: { onClose: () => void }) {
     // Atletas e treinadores: carrega uma vez
     useEffect(() => {
         let cancelado = false;
-        Promise.all([api.getMembros(), api.getTreinadores()])
+        Promise.all([api.getMembrosOpcoes(), api.getTreinadores()])
             .then(([listaMembros, listaTreinadores]) => {
                 if (cancelado) return;
                 setMembros(listaMembros);
@@ -130,7 +135,7 @@ export default function NovaSessaoModal({ onClose }: { onClose: () => void }) {
             // Limpa o formulário, atualiza a lista e mostra-a
             setMembroId("");
             setTipo("");
-            setTreinadorId("");
+            setTreinadorId(meuId);
             setData("");
             setHora("");
             setDuracao("60");
@@ -243,8 +248,8 @@ export default function NovaSessaoModal({ onClose }: { onClose: () => void }) {
                             </div>
                             <div>
                                 <label className={labelClass}>Treinador</label>
-                                <select value={treinadorId} onChange={(e) => setTreinadorId(e.target.value)} className={`${inputClass} cursor-pointer`}>
-                                    <option value="">Sem treinador atribuído</option>
+                                <select value={treinadorId} onChange={(e) => setTreinadorId(e.target.value)} disabled={soAsMinhas} className={`${inputClass} cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed`}>
+                                    {!soAsMinhas && <option value="">Sem treinador atribuído</option>}
                                     {(treinadores ?? []).map((t) => (
                                         <option key={t.id} value={t.id}>
                                             {t.nome}

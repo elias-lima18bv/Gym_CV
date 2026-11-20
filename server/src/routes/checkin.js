@@ -5,6 +5,8 @@ const authMiddleware = require('../middleware/auth');
 
 router.post('/', authMiddleware, async (req, res) => {
     const { credencial, method, terminalId } = req.body;
+    // Área onde se entra (opcional: o ecrã de Check-in envia a área escolhida)
+    const areaId = typeof req.body.area_id === 'string' && req.body.area_id !== '' ? req.body.area_id : null;
     // credencial = valor lido do QR (coluna qr_code) ou PIN digitado (coluna pin_checkin)
     // method = 'qr' | 'pin'
     const metodo = method === 'qr' ? 'qr_code' : 'pin';
@@ -18,6 +20,17 @@ router.post('/', authMiddleware, async (req, res) => {
             [credencial]
         );
         const membro = usuarios[0];
+
+        // A área tem de existir, ser deste ginásio e estar aberta; senão o pedido está errado (não se regista)
+        if (areaId) {
+            const { rows: [area] } = await pool.query(
+                'SELECT status FROM gym_areas WHERE id = $1 AND gym_id = $2',
+                [areaId, membro?.gym_id ?? req.user.gym_id ?? null]
+            );
+            if (!area || area.status !== 'ativo') {
+                return res.status(400).json({ error: 'Área inválida ou fechada' });
+            }
+        }
 
         let valido = true;
         let motivoInvalido = null;
@@ -47,7 +60,7 @@ router.post('/', authMiddleware, async (req, res) => {
             // sempre registar a saída, mesmo que a assinatura tenha vencido entretanto.
             if (tipo === 'entrada') {
                 const { rows: assinaturas } = await pool.query(
-                    `SELECT (data_fim IS NULL OR data_fim >= CURRENT_DATE) AS vigente
+                    `SELECT plano_id, (data_fim IS NULL OR data_fim >= CURRENT_DATE) AS vigente
                      FROM assinaturas
                      WHERE membro_id = $1 AND status = 'ativa'
                      ORDER BY created_at DESC LIMIT 1`,
@@ -60,6 +73,17 @@ router.post('/', authMiddleware, async (req, res) => {
                 } else if (!assinaturas[0].vigente) {
                     valido = false;
                     motivoInvalido = 'Assinatura vencida';
+                } else if (areaId) {
+                    // Um plano com áreas definidas só dá acesso a essas; um plano sem nenhuma dá acesso a todas
+                    const { rows: [acesso] } = await pool.query(
+                        `SELECT (NOT EXISTS (SELECT 1 FROM plano_areas WHERE plano_id = $1)
+                     OR EXISTS (SELECT 1 FROM plano_areas WHERE plano_id = $1 AND area_id = $2)) AS permitido`,
+                        [assinaturas[0].plano_id, areaId]
+                    );
+                    if (!acesso.permitido) {
+                        valido = false;
+                        motivoInvalido = 'O plano do membro não dá acesso a esta área';
+                    }
                 }
             }
         }
@@ -68,9 +92,9 @@ router.post('/', authMiddleware, async (req, res) => {
         try {
             await pool.query(
                 `INSERT INTO checkins
-                 (membro_id, gym_id, data_hora, metodo, valido, motivo_invalido, terminal_id, ip_address, registrado_por, tipo)
-                 VALUES ($1, $2, NOW(), $3, $4, $5, $6, $7, $8, $9)`,
-                [membroId, gymId, metodo, valido, motivoInvalido, terminalId ?? 'web-app', ipAddress, registradoPor, tipo]
+                 (membro_id, gym_id, data_hora, metodo, valido, motivo_invalido, terminal_id, ip_address, registrado_por, tipo, area_id)
+                 VALUES ($1, $2, NOW(), $3, $4, $5, $6, $7, $8, $9, $10)`,
+                [membroId, gymId, metodo, valido, motivoInvalido, terminalId ?? 'web-app', ipAddress, registradoPor, tipo, areaId]
             );
         } catch (auditErr) {
             // Um check-in válido TEM de ficar registado, senão a entrada não existe: falha com erro.

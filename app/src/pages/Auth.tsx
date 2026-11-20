@@ -2,6 +2,10 @@ import { useState } from "react";
 import { useApp } from "../context/AppContext";
 import { api } from "../services/api";
 import { toast } from "sonner";
+import GoogleButton from "../components/GoogleButton";
+
+// Vem de app/.env (VITE_GOOGLE_CLIENT_ID). Sem ele o botão do Google simplesmente não aparece.
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 
 type FormErrors = Partial<Record<keyof typeof initialForm | "confirmarSenha", string>>;
 
@@ -130,6 +134,19 @@ export default function Auth() {
                 setErrors((prev) => ({ ...prev, nome: message }));
             }
             toast.error(message);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleGoogle = async (credential: string) => {
+        setLoading(true);
+        try {
+            const data = await api.loginGoogle(credential);
+            login(data.token, data.user);
+            toast.success(data.novo ? "Conta criada com Google!" : "Bem-vindo de volta!");
+        } catch (err: unknown) {
+            toast.error(err instanceof Error ? err.message : "Erro ao entrar com o Google");
         } finally {
             setLoading(false);
         }
@@ -267,6 +284,17 @@ export default function Auth() {
                         {loading ? "Aguarde..." : isRegister ? "Criar conta" : "Entrar"}
                     </button>
                 </form>
+
+                {GOOGLE_CLIENT_ID && (
+                    <div className={loading ? "opacity-50 pointer-events-none" : ""}>
+                        <div className="flex items-center gap-3 my-5">
+                            <div className="flex-1 h-px bg-[hsl(0,0%,29%)]" />
+                            <span className="text-[hsl(0,0%,50%)] text-xs uppercase">ou</span>
+                            <div className="flex-1 h-px bg-[hsl(0,0%,29%)]" />
+                        </div>
+                        <GoogleButton clientId={GOOGLE_CLIENT_ID} onCredential={handleGoogle} texto={isRegister ? "signup_with" : "signin_with"} />
+                    </div>
+                )}
 
                 <p className="mt-6 text-center text-[hsl(0,0%,60%)] text-sm">
                     {isRegister ? "Já tem conta?" : "Ainda não tem conta?"}{" "}

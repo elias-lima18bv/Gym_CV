@@ -8,6 +8,7 @@ import type { ResumoSessoes, Sessao, Treinador } from "@/services/api";
 import { formatDate } from "@/lib/utils";
 import { DIAS_SEMANA_CURTOS, NOMES_MESES, celulasDoMes, intervaloDoMes, mesVizinho, paraIso } from "@/lib/calendario";
 import { alterarEstadoSessao } from "@/lib/sessoesAcoes";
+import { useAcessos } from "@/hooks/useAcessos";
 import type { NovoEstado } from "@/lib/sessoesAcoes";
 
 // Os dados do mês guardam a que mês pertencem, para saber quando já não correspondem ao mês mostrado
@@ -17,6 +18,8 @@ interface DadosMes {
 }
 
 export default function SessoesCalendario() {
+    const { pode } = useAcessos();
+    const soAsMinhas = !pode("sessoes.todas"); // o treinador só vê as suas sessões (o servidor garante-o)
     const [hoje] = useState(() => paraIso(new Date()));
     const [ano, setAno] = useState(() => Number(hoje.slice(0, 4)));
     const [mes, setMes] = useState(() => Number(hoje.slice(5, 7)) - 1);
@@ -74,6 +77,7 @@ export default function SessoesCalendario() {
     const celulas = useMemo(() => celulasDoMes(ano, mes), [ano, mes]);
     const concluidas = sessoesVisiveis.filter((s) => s.estado === "concluida").length;
     const faltas = sessoesVisiveis.filter((s) => s.estado === "faltou").length;
+    const canceladas = sessoesVisiveis.filter((s) => s.estado === "cancelada").length;
     const sessoesDoDia = porDia.get(selecionado) ?? [];
 
     const irParaMes = (sentido: 1 | -1) => {
@@ -115,6 +119,8 @@ export default function SessoesCalendario() {
                 </button>
             </div>
 
+            {soAsMinhas && <p className="text-[#B0AEAA] text-xs -mt-3">A mostrar apenas as suas sessões.</p>}
+
             {/* Números */}
             <div className="grid grid-cols-2 xl:grid-cols-4 gap-4">
                 <div className={cartao}>
@@ -135,6 +141,8 @@ export default function SessoesCalendario() {
                         <span className="text-[#22C55E] font-semibold">{concluidas} concluídas</span>
                         <span className="text-[#B0AEAA]"> · </span>
                         <span className="text-[#F59E0B] font-semibold">{faltas} faltas</span>
+                        <span className="text-[#B0AEAA]"> · </span>
+                        <span className="text-[#EF4444] font-semibold">{canceladas} {canceladas === 1 ? "cancelada" : "canceladas"}</span>
                     </p>
                 </div>
             </div>
@@ -173,7 +181,9 @@ export default function SessoesCalendario() {
                             <div className="grid grid-cols-7 gap-1.5">
                                 {celulas.map((c, i) => {
                                     if (!c) return <div key={`vazio-${i}`} />;
-                                    const doDia = (porDia.get(c.iso) ?? []).filter((s) => s.estado !== "cancelada");
+                                    const todasDoDia = porDia.get(c.iso) ?? [];
+                                    const doDia = todasDoDia.filter((s) => s.estado !== "cancelada");
+                                    const canceladasDoDia = todasDoDia.length - doDia.length;
                                     const porFazer = doDia.some((s) => s.estado === "agendada");
                                     const eHoje = c.iso === hoje;
                                     const eSelecionado = c.iso === selecionado;
@@ -183,8 +193,11 @@ export default function SessoesCalendario() {
                                             onClick={() => setSelecionado(c.iso)}
                                             aria-pressed={eSelecionado}
                                             aria-current={eHoje ? "date" : undefined}
-                                            aria-label={`${c.dia} de ${NOMES_MESES[mes]}: ${doDia.length} sessões`}
-                                            className={`min-h-[64px] rounded-lg border p-1.5 text-left flex flex-col justify-between transition-all cursor-pointer ${
+                                            aria-label={`${c.dia} de ${NOMES_MESES[mes]}: ${doDia.length} sessões${
+                                                canceladasDoDia > 0 ? `, ${canceladasDoDia} ${canceladasDoDia === 1 ? "cancelada" : "canceladas"}` : ""
+                                            }`}
+                                            title={canceladasDoDia > 0 ? `${canceladasDoDia} ${canceladasDoDia === 1 ? "sessão cancelada" : "sessões canceladas"}` : undefined}
+                                            className={`relative overflow-hidden min-h-[64px] rounded-lg border p-1.5 text-left flex flex-col justify-between transition-all cursor-pointer ${
                                                 eSelecionado
                                                     ? "bg-[rgba(255,107,0,0.15)] border-[#FF6B00]"
                                                     : eHoje
@@ -192,16 +205,26 @@ export default function SessoesCalendario() {
                                                         : "bg-[#2B2B2B] border-[#4A4A4A] hover:border-[rgba(255,107,0,0.4)]"
                                             }`}
                                         >
-                                            <span className={`text-xs font-medium ${eHoje ? "text-[#FF6B00]" : "text-[#F2F2F2]"}`}>{c.dia}</span>
-                                            {doDia.length > 0 && (
+                                            {/* Triângulo vermelho no canto: há sessões canceladas neste dia */}
+                                            {canceladasDoDia > 0 && (
                                                 <span
-                                                    className={`self-end text-[10px] font-semibold px-1.5 py-0.5 rounded ${
-                                                        porFazer ? "bg-[rgba(255,107,0,0.2)] text-[#FF6B00]" : "bg-[rgba(34,197,94,0.2)] text-[#22C55E]"
-                                                    }`}
-                                                >
-                          {doDia.length}
-                        </span>
+                                                    aria-hidden="true"
+                                                    data-testid="marca-cancelada"
+                                                    className="absolute top-0 right-0 w-0 h-0 border-t-[20px] border-t-[#EF4444] border-l-[20px] border-l-transparent"
+                                                />
                                             )}
+                                            <span className={`text-xs font-medium ${eHoje ? "text-[#FF6B00]" : "text-[#F2F2F2]"}`}>{c.dia}</span>
+                                            <span className="self-end flex items-center gap-1">
+                        {doDia.length > 0 && (
+                            <span
+                                className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                                    porFazer ? "bg-[rgba(255,107,0,0.2)] text-[#FF6B00]" : "bg-[rgba(34,197,94,0.2)] text-[#22C55E]"
+                                }`}
+                            >
+                            {doDia.length}
+                          </span>
+                        )}
+                      </span>
                                         </button>
                                     );
                                 })}

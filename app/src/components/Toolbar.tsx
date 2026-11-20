@@ -1,5 +1,7 @@
-import { Bell, Menu, Settings, LogOut } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Bell, KeyRound, Menu, Settings, LogOut } from "lucide-react";
 import type { Page } from "@/App";
+import AlterarSenhaModal from "@/components/AlterarSenhaModal";
 
 const pageTitles: Record<Page, string> = {
     dashboard: "Dashboard",
@@ -28,6 +30,27 @@ export default function Toolbar({
                                     userName,
                                     userPhoto,
                                 }: ToolbarProps) {
+    const [menuAberto, setMenuAberto] = useState(false);
+    const [senhaAberta, setSenhaAberta] = useState(false);
+    const menuRef = useRef<HTMLDivElement>(null);
+
+    // O menu da engrenagem fecha ao clicar fora ou com Esc
+    useEffect(() => {
+        if (!menuAberto) return;
+        const aoClicar = (e: MouseEvent) => {
+            if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuAberto(false);
+        };
+        const aoPremirTecla = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setMenuAberto(false);
+        };
+        document.addEventListener("mousedown", aoClicar);
+        document.addEventListener("keydown", aoPremirTecla);
+        return () => {
+            document.removeEventListener("mousedown", aoClicar);
+            document.removeEventListener("keydown", aoPremirTecla);
+        };
+    }, [menuAberto]);
+
     const iniciais = userName
         ? userName
             .split(" ")
@@ -57,14 +80,41 @@ export default function Toolbar({
                     <span className="absolute top-1 right-1 w-2 h-2 bg-[#FF6B00] rounded-full animate-pulse-badge" />
                 </button>
 
-                <button className="p-2 text-[#B0AEAA] hover:text-[#F2F2F2] transition-colors cursor-pointer">
-                    <Settings size={20} />
-                </button>
+                {/* Definições da conta */}
+                <div className="relative" ref={menuRef}>
+                    <button
+                        onClick={() => setMenuAberto((aberto) => !aberto)}
+                        aria-label="Definições da conta"
+                        aria-haspopup="menu"
+                        aria-expanded={menuAberto}
+                        className="p-2 text-[#B0AEAA] hover:text-[#F2F2F2] transition-colors cursor-pointer"
+                    >
+                        <Settings size={20} />
+                    </button>
+                    {menuAberto && (
+                        <div
+                            role="menu"
+                            className="absolute right-0 top-full mt-2 w-56 bg-[#353535] border border-[#4A4A4A] rounded-lg shadow-lg py-1 animate-scale-in"
+                        >
+                            <button
+                                role="menuitem"
+                                onClick={() => {
+                                    setMenuAberto(false);
+                                    setSenhaAberta(true);
+                                }}
+                                className="w-full flex items-center gap-2 px-3 py-2.5 text-sm text-[#F2F2F2] hover:bg-[#404040] transition-colors cursor-pointer"
+                            >
+                                <KeyRound size={16} className="text-[#B0AEAA]" />
+                                Alterar palavra-passe
+                            </button>
+                        </div>
+                    )}
+                </div>
 
                 {/* Avatar */}
                 {userPhoto ? (
                     <img
-                        src={`http://localhost:3001${userPhoto}`}
+                        src={userPhoto}
                         alt={userName}
                         className="w-8 h-8 rounded-[4px] object-cover ml-1"
                     />
@@ -86,6 +136,8 @@ export default function Toolbar({
                     <LogOut size={20} />
                 </button>
             </div>
+
+            {senhaAberta && <AlterarSenhaModal onClose={() => setSenhaAberta(false)} />}
         </header>
     );
 }

@@ -3,6 +3,7 @@ import {
     type ReactNode,
     useCallback,
     useContext,
+    useEffect,
     useState,
 } from "react";
 import type {
@@ -74,6 +75,9 @@ interface User {
     telefone?: string;
     gym_id?: number;
     perfil: Perfil;
+    // Vêm do servidor no login e em /auth/me: o que esta pessoa pode fazer (ver server/src/utils/permissoes.js)
+    perfil_nome?: string | null;
+    capacidades?: string[];
 }
 
 /* ========== TIPOS DO ESTADO LOCAL ========== */
@@ -116,7 +120,8 @@ interface AppContextType extends AppState {
 /* ========== CONTEXT ========== */
 
 const AppContext = createContext<AppContextType | null>(null);
-const API_URL = "http://localhost:3001/api";
+// Caminho relativo: em desenvolvimento o proxy do Vite encaminha /api para o backend; em produção é o Nginx.
+const API_URL = "/api";
 
 export function AppProvider({ children }: { children: ReactNode }) {
     const [state, setState] = useState<AppState>({
@@ -142,7 +147,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return null;
     });
 
-    const [isAuthLoading] = useState(false);
+    // "A verificar a sessão": verdadeiro enquanto há um token guardado que ainda não foi confirmado no servidor
+    const [isAuthLoading, setIsAuthLoading] = useState(() => !!localStorage.getItem("token"));
     const [dashboardStats, setDashboardStats] = useState<DashboardStats | null>(null);
 
     const login = useCallback((token: string, user: User) => {
@@ -157,6 +163,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setUser(null);
         setDashboardStats(null);
     }, []);
+
+    // Ao abrir a aplicação confirma a sessão no servidor (/auth/me): atualiza o perfil e as capacidades
+    // (podem ter mudado desde o último login) e termina a sessão se o token expirou ou a conta foi desativada.
+    useEffect(() => {
+        const token = localStorage.getItem("token");
+        if (!token) return;
+        let cancelado = false;
+        fetch(`${API_URL}/auth/me`, { headers: { Authorization: `Bearer ${token}` } })
+            .then(async (res) => {
+                if (cancelado) return;
+                if (res.status === 401 || res.status === 403) {
+                    logout();
+                    return;
+                }
+                if (!res.ok) return; // erro do servidor: mantém a sessão como estava
+                const dados: User = await res.json();
+                if (cancelado) return;
+                localStorage.setItem("user", JSON.stringify(dados));
+                setUser(dados);
+            })
+            .catch(() => {
+                // sem ligação ao servidor: mantém a sessão guardada
+            })
+            .finally(() => {
+                if (!cancelado) setIsAuthLoading(false);
+            });
+        return () => {
+            cancelado = true;
+        };
+    }, [logout]);
 
     const can = useCallback(
         (recurso: string, acao?: "view" | "create" | "edit" | "delete"): boolean => {

@@ -2,6 +2,10 @@ const jwt = require('jsonwebtoken');
 
 // Espera um header: Authorization: Bearer <token>
 function authMiddleware(req, res, next) {
+    // Se o portão de acesso (controloAcesso) já verificou este pedido, req.user tem o perfil e o ginásio ATUAIS
+    // vindos da base de dados: não se volta a ler o token, que podia estar desatualizado.
+    if (req.acessoVerificado) return next();
+
     const authHeader = req.headers.authorization;
 
     if (!authHeader || !authHeader.startsWith('Bearer ')) {

@@ -8,6 +8,8 @@ import { api } from "@/services/api";
 import ProcessarPagamentoModal from "@/components/ProcessarPagamentoModal";
 import RelatorioFinanceiroModal from "@/components/RelatorioFinanceiroModal";
 import NovaSessaoModal from "@/components/NovaSessaoModal";
+import { useAcessos } from "@/hooks/useAcessos";
+import PainelTreinador from "@/components/PainelTreinador";
 
 const timePeriods = [
     { key: "7d", label: "7 Dias" },
@@ -64,7 +66,20 @@ function rotuloBarra(data: string, periodo: string) {
     return d.toLocaleDateString("pt-PT", { day: "2-digit", month: "2-digit" });
 }
 
+// Quem tem o painel geral (dashboard.ver) vê o do ginásio; o treinador, que só tem dashboard.proprio, vê o seu
 export default function Dashboard({ onRegistarMembro }: { onRegistarMembro: () => void }) {
+    const { pode } = useAcessos();
+    if (!pode("dashboard.ver") && pode("dashboard.proprio")) return <PainelTreinador />;
+    return <PainelGeral onRegistarMembro={onRegistarMembro} />;
+}
+
+function PainelGeral({ onRegistarMembro }: { onRegistarMembro: () => void }) {
+    const { pode } = useAcessos();
+    // Cada cartão só aparece a quem pode fazer essa ação
+    const podeRegistar = pode("membros.gerir") || pode("membros.registar");
+    const podePagar = pode("pagamentos.registar");
+    const podeAgendar = pode("sessoes.gerir");
+    const podeRelatorio = pode("relatorios.ver");
     const [period, setPeriod] = useState("7d");
     const [stats, setStats] = useState<DashboardStats | null>(null);
     const [statsErro, setStatsErro] = useState(false);
@@ -359,15 +374,17 @@ export default function Dashboard({ onRegistarMembro }: { onRegistarMembro: () =
             </div>
 
             {/* Quick Actions */}
-            <div>
-                <h3 className="text-[#F2F2F2] font-semibold text-lg mb-4">Ações Rápidas</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                    <ActionCard icon={<UserPlus size={28} className="text-[#FF6B00]" />} title="Registar Membro" description="Adiciona um novo membro ao ginásio" onClick={onRegistarMembro} />
-                    <ActionCard icon={<CreditCard size={28} className="text-[#22C55E]" />} title="Processar Pagamento" description="Regista um novo pagamento" onClick={() => setModal("pagamento")} />
-                    <ActionCard icon={<CalendarPlus size={28} className="text-[#3B82F6]" />} title="Nova Sessão" description="Agenda uma sessão de treino" onClick={() => setModal("sessao")} />
-                    <ActionCard icon={<BarChart3 size={28} className="text-[#F59E0B]" />} title="Gerar Relatório" description="Exporta dados financeiros" onClick={() => setModal("relatorio")} />
+            {(podeRegistar || podePagar || podeAgendar || podeRelatorio) && (
+                <div>
+                    <h3 className="text-[#F2F2F2] font-semibold text-lg mb-4">Ações Rápidas</h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                        {podeRegistar && <ActionCard icon={<UserPlus size={28} className="text-[#FF6B00]" />} title="Registar Membro" description="Adiciona um novo membro ao ginásio" onClick={onRegistarMembro} />}
+                        {podePagar && <ActionCard icon={<CreditCard size={28} className="text-[#22C55E]" />} title="Processar Pagamento" description="Regista um novo pagamento" onClick={() => setModal("pagamento")} />}
+                        {podeAgendar && <ActionCard icon={<CalendarPlus size={28} className="text-[#3B82F6]" />} title="Nova Sessão" description="Agenda uma sessão de treino" onClick={() => setModal("sessao")} />}
+                        {podeRelatorio && <ActionCard icon={<BarChart3 size={28} className="text-[#F59E0B]" />} title="Gerar Relatório" description="Exporta dados financeiros" onClick={() => setModal("relatorio")} />}
+                    </div>
                 </div>
-            </div>
+            )}
 
             {modal === "pagamento" && <ProcessarPagamentoModal onClose={() => setModal(null)} onSuccess={aoRegistarPagamento} />}
             {modal === "relatorio" && <RelatorioFinanceiroModal onClose={() => setModal(null)} />}

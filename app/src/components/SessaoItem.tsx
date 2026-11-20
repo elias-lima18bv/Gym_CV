@@ -27,7 +27,12 @@ export default function SessaoItem({
     const s = sessao;
     const final = ESTADOS_FINAIS[s.estado];
     return (
-        <div className={`flex flex-wrap items-center gap-3 py-3 ${ultima ? "" : "border-b border-[#4A4A4A]"}`}>
+        <div
+            data-estado={s.estado}
+            className={`flex flex-wrap items-center gap-3 py-3 ${ultima ? "" : "border-b border-[#4A4A4A]"} ${
+                s.estado === "cancelada" ? "bg-[rgba(239,68,68,0.10)] border-l-4 border-l-[#EF4444] pl-3 rounded-md" : ""
+            }`}
+        >
             {s.foto_url ? (
                 <img src={s.foto_url} alt={s.atleta} className="w-9 h-9 rounded-[4px] object-cover shrink-0" />
             ) : (
@@ -36,7 +41,9 @@ export default function SessaoItem({
                 </div>
             )}
             <div className="flex-1 min-w-[160px]">
-                <p className="text-[#F2F2F2] text-sm font-medium truncate">{s.atleta}</p>
+                <p className={`text-sm font-medium truncate ${s.estado === "cancelada" ? "text-[#B0AEAA] line-through" : "text-[#F2F2F2]"}`}>
+                    {s.atleta}
+                </p>
                 <p className="text-[#B0AEAA] text-xs">
                     {rotuloTipo(s.tipo_treino)} · {s.duracao_min} min · {s.treinador ?? "Sem treinador"}
                 </p>
@@ -44,6 +51,12 @@ export default function SessaoItem({
             <div className="text-right shrink-0">
                 <p className="text-[#F2F2F2] text-sm font-mono-cve">{soHora ? s.hora : `${formatDate(s.data)} ${s.hora}`}</p>
                 {s.atrasada && <p className="text-[#F59E0B] text-xs">Por concluir</p>}
+                {s.estado === "cancelada" && s.cancelada_hora && (
+                    <p className="text-[#EF4444] text-xs">
+                        Cancelada{s.cancelada_por ? ` por ${s.cancelada_por}` : ""} às {s.cancelada_hora}
+                        {s.cancelada_data && s.cancelada_data !== s.data ? ` (${formatDate(s.cancelada_data)})` : ""}
+                    </p>
+                )}
             </div>
             <div className="flex gap-1.5 shrink-0">
                 {final ? (

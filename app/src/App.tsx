@@ -13,6 +13,7 @@ import PlanDesigner from "./pages/PlanDesigner";
 import Billing from "./pages/Billing";
 import Onboarding from "./pages/Onboarding";
 import Auth from "./pages/Auth";
+import { useAcessos } from "./hooks/useAcessos";
 import { Toaster } from "@/components/ui/sonner";
 
 export type Page =
@@ -26,16 +27,42 @@ export type Page =
     | "billing"
     | "onboarding";
 
+// Conta sem perfil atribuído (ex.: criada pelo registo público): não pode usar nada
+function SemAcesso({ onLogout }: { onLogout: () => void }) {
+    return (
+        <div className="h-screen w-screen flex items-center justify-center bg-[hsl(0,0%,17%)] text-[hsl(0,0%,95%)] p-6">
+            <div className="max-w-md text-center space-y-4">
+                <h1 className="text-xl font-semibold">Conta sem permissões</h1>
+                <p className="text-[#B0AEAA] text-sm">
+                    A sua conta ainda não tem um perfil atribuído. Fale com a administração do ginásio.
+                </p>
+                <button
+                    onClick={onLogout}
+                    className="px-5 py-2.5 gradient-orange rounded-md text-white text-sm font-semibold cursor-pointer hover:brightness-110"
+                >
+                    Sair
+                </button>
+            </div>
+        </div>
+    );
+}
+
 function AppContent() {
     const { isAuthenticated, isAuthLoading, logout, user, refreshDashboard } = useApp();
+    const { pode, podeVerPagina, primeiraPagina, semAcesso } = useAcessos();
+    // Os números do painel GERAL só se carregam a quem os pode ver (o treinador tem o seu painel, com os seus próprios pedidos)
+    const verDashboard = pode("dashboard.ver");
     const [currentPage, setCurrentPage] = useState<Page>("dashboard");
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    // true quando se chega a Membros pelo cartão "Registar Membro" do Dashboard
+    const [abrirNovoMembro, setAbrirNovoMembro] = useState(false);
 
+    // Só carrega os números do Dashboard a quem os pode ver (senão o servidor responde 403)
     useEffect(() => {
-        if (isAuthenticated) {
+        if (isAuthenticated && verDashboard) {
             refreshDashboard();
         }
-    }, [isAuthenticated, refreshDashboard]);
+    }, [isAuthenticated, verDashboard, refreshDashboard]);
 
     if (isAuthLoading) {
         return (
@@ -49,12 +76,34 @@ function AppContent() {
         return <Auth />;
     }
 
+    if (semAcesso) {
+        return <SemAcesso onLogout={logout} />;
+    }
+
+    // A página mostrada: a escolhida, se o perfil a puder usar; senão a primeira que puder
+    // (ex.: quem não tem painel entra na primeira página que puder usar)
+    const paginaAtual: Page = podeVerPagina(currentPage) ? currentPage : (primeiraPagina ?? currentPage);
+
+    // Navegação normal (menu): limpa o pedido de "abrir novo membro", para que ir a Membros
+    // pelo menu não abra o formulário sozinho. Páginas que o perfil não pode usar são ignoradas.
+    const navegar = (page: Page) => {
+        if (!podeVerPagina(page)) return;
+        setAbrirNovoMembro(false);
+        setCurrentPage(page);
+    };
+
+    // Ação rápida do Dashboard: vai para Membros com o formulário "Novo Membro" já aberto
+    const registarMembro = () => {
+        setAbrirNovoMembro(true);
+        setCurrentPage("members");
+    };
+
     const renderPage = () => {
-        switch (currentPage) {
+        switch (paginaAtual) {
             case "dashboard":
-                return <Dashboard />;
+                return <Dashboard onRegistarMembro={registarMembro} />;
             case "members":
-                return <Members />;
+                return <Members abrirNovo={abrirNovoMembro} />;
             case "areas":
                 return <GymAreas />;
             case "checkin":
@@ -70,14 +119,14 @@ function AppContent() {
             case "onboarding":
                 return <Onboarding />;
             default:
-                return <Dashboard />;
+                return <Dashboard onRegistarMembro={registarMembro} />;
         }
     };
 
     return (
         <div className="flex h-screen w-screen overflow-hidden bg-[hsl(0,0%,17%)] text-[hsl(0,0%,95%)]">
             <div className="hidden lg:block">
-                <Sidebar currentPage={currentPage} onNavigate={setCurrentPage} />
+                <Sidebar currentPage={paginaAtual} onNavigate={navegar} />
             </div>
 
             {sidebarOpen && (
@@ -88,9 +137,9 @@ function AppContent() {
                     />
                     <div className="absolute left-0 top-0 h-full animate-slide-in-left">
                         <Sidebar
-                            currentPage={currentPage}
+                            currentPage={paginaAtual}
                             onNavigate={(page) => {
-                                setCurrentPage(page);
+                                navegar(page);
                                 setSidebarOpen(false);
                             }}
                         />
@@ -100,7 +149,7 @@ function AppContent() {
 
             <div className="flex-1 flex flex-col min-w-0">
                 <Toolbar
-                    currentPage={currentPage}
+                    currentPage={paginaAtual}
                     onMenuClick={() => setSidebarOpen(true)}
                     onLogout={logout}
                     userName={user?.nome}
@@ -111,7 +160,7 @@ function AppContent() {
                 </main>
             </div>
 
-            <MobileNav currentPage={currentPage} onNavigate={setCurrentPage} />
+            <MobileNav currentPage={paginaAtual} onNavigate={navegar} />
 
             <Toaster
                 position="top-right"

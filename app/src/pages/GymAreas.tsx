@@ -155,7 +155,7 @@ export default function GymAreas() {
                               <button
                                   onClick={() => abrirModal(area)}
                                   aria-label={`Editar a área ${area.nome}`}
-                                  className="p-1.5 text-[#B0AEAA] hover:text-[#FF6B00] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+                                  className="p-1.5 text-[#B0AEAA] hover:text-[#FF6B00] transition-colors lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
                               >
                                 <Edit2 size={14} />
                               </button>

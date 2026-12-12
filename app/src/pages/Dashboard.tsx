@@ -264,7 +264,7 @@ function PainelGeral({ onRegistarMembro }: { onRegistarMembro: () => void }) {
                         </BarChart>
                     </ResponsiveContainer>
                 </div>
-                <div className="grid grid-cols-3 gap-4 mt-4 pt-4 border-t border-[#4A4A4A]">
+                <div className="grid grid-cols-3 gap-2 sm:gap-4 mt-4 pt-4 border-t border-[#4A4A4A]">
                     <div className="text-center">
                         <div className="text-[#F2F2F2] font-semibold text-lg font-mono-cve">
                             {formatCVE(totalPlanos + totalExtras)}

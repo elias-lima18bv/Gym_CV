@@ -1,10 +1,20 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { Html5QrcodeScanner } from "html5-qrcode";
+import { QRCodeSVG } from "qrcode.react";
 import { QrCode, Hash, CheckCircle, XCircle, Camera } from "lucide-react";
 import { formatDateTime } from "@/lib/utils";
 import { toast } from "sonner";
 import { api } from "@/services/api";
 import type { AreaGinasio } from "@/services/api";
+import { useAcessos } from "@/hooks/useAcessos";
+import { lerQrAcesso, montarQrAcesso } from "@/lib/qrAcesso";
+
+interface MembroQr {
+    id: number;
+    nome: string;
+    status: string;
+    qr_code: string | null;
+}
 
 type CheckInMode = "qr" | "pin";
 type CheckInResult = "idle" | "success" | "error";
@@ -50,7 +60,13 @@ function QrScanner({ onScan }: { onScan: (pin: string) => void }) {
 }
 
 function CheckIn() {
+    const { pode } = useAcessos();
+    const verQrMembros = pode("membros.ver");
+    const [membrosQr, setMembrosQr] = useState<MembroQr[]>([]);
+    const [membroQrId, setMembroQrId] = useState<string>("");
     const [mode, setMode] = useState<CheckInMode>("qr");
+    // Dentro do modo QR: ler com a câmara, ou mostrar o QR de um membro (uma só vista de cada vez)
+    const [qrView, setQrView] = useState<"ler" | "mostrar">("ler");
     const [areas, setAreas] = useState<AreaGinasio[] | null>(null);
     const [erroAreas, setErroAreas] = useState(false);
     const [selectedAreaId, setSelectedAreaId] = useState<string>("");
@@ -87,18 +103,42 @@ function CheckIn() {
         };
     }, []);
 
+    // Lista de membros para gerar o QR de cada um (só quem pode ver os membros)
+    useEffect(() => {
+        if (!verQrMembros) return;
+        let cancelado = false;
+        api
+            .getMembros()
+            .then((lista: MembroQr[]) => {
+                if (cancelado) return;
+                const comQr = lista.filter((m) => m.qr_code);
+                setMembrosQr(comQr);
+                setMembroQrId((atual) => (comQr.some((m) => String(m.id) === atual) ? atual : comQr[0] ? String(comQr[0].id) : ""));
+            })
+            .catch(() => {
+                // Sem a lista, o cartão "QR do membro" simplesmente não aparece
+            });
+        return () => {
+            cancelado = true;
+        };
+    }, [verQrMembros]);
+
     const selectedArea = areas?.find((a) => a.id === selectedAreaId);
+    const membroQr = membrosQr.find((m) => String(m.id) === membroQrId);
+    const podeMostrarQr = verQrMembros && membrosQr.length > 0;
 
     const processCheckIn = useCallback(
-        async (credencial: string, method: CheckInMode) => {
+        async (credencial: string, method: CheckInMode, areaIdQr?: string | null) => {
             setIsSubmitting(true);
+            // Um QR de área traz a sua própria área; senão vale a área escolhida no ecrã
+            const areaUsada = areaIdQr || selectedAreaId || undefined;
             try {
-                const data = await api.checkin(credencial, method, selectedAreaId || undefined);
+                const data = await api.checkin(credencial, method, areaUsada);
 
                 setResult("success");
                 setLastCheckin({
                     name: data.member.name,
-                    area: selectedArea?.nome ?? "",
+                    area: areas?.find((a) => a.id === areaUsada)?.nome ?? "",
                     time: formatDateTime(data.timestamp),
                     type: data.type,
                 });
@@ -124,7 +164,7 @@ function CheckIn() {
                 setIsSubmitting(false);
             }
         },
-        [selectedArea, selectedAreaId]
+        [areas, selectedAreaId]
     );
 
     const handlePinDigit = useCallback(
@@ -143,11 +183,14 @@ function CheckIn() {
     const clearPin = () => setPin("");
 
     const handleQrScan = useCallback(
-        (decodedPin: string) => {
+        (decodedText: string) => {
             if (isSubmitting) return;
-            processCheckIn(decodedPin, "qr");
+            const { credencial, areaId } = lerQrAcesso(decodedText);
+            // Mostra no ecrã a área que o QR indicou
+            if (areaId && areas?.some((a) => a.id === areaId)) setSelectedAreaId(areaId);
+            processCheckIn(credencial, "qr", areaId);
         },
-        [isSubmitting, processCheckIn]
+        [isSubmitting, processCheckIn, areas]
     );
 
     return (
@@ -212,8 +255,30 @@ function CheckIn() {
 
                 {/* QR Mode */}
                 {mode === "qr" && (
-                    <div className="bg-[#353535] border border-[#4A4A4A] rounded-xl p-6">
-                        {result === "idle" && (
+                    <div className="bg-[#353535] border border-[#4A4A4A] rounded-xl p-5 sm:p-6">
+                        {result === "idle" && podeMostrarQr && (
+                            <div className="flex bg-[#2B2B2B] border border-[#4A4A4A] rounded-lg p-0.5 mb-5">
+                                {(
+                                    [
+                                        ["ler", "Ler QR"],
+                                        ["mostrar", "QR do membro"],
+                                    ] as const
+                                ).map(([chave, rotulo]) => (
+                                    <button
+                                        key={chave}
+                                        onClick={() => setQrView(chave)}
+                                        aria-pressed={qrView === chave}
+                                        className={`flex-1 py-2 rounded-md text-xs font-semibold transition-all cursor-pointer ${
+                                            qrView === chave ? "bg-[rgba(255,107,0,0.15)] text-[#FF6B00]" : "text-[#B0AEAA] hover:text-[#F2F2F2]"
+                                        }`}
+                                    >
+                                        {rotulo}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
+                        {result === "idle" && (qrView === "ler" || !podeMostrarQr) && (
                             <>
                                 <div className="flex justify-center mb-4">
                                     <div className="w-full max-w-xs">
@@ -225,6 +290,53 @@ function CheckIn() {
                                     Aponte a câmera para o QR Code do membro
                                 </p>
                             </>
+                        )}
+
+                        {result === "idle" && qrView === "mostrar" && podeMostrarQr && selectedArea && (
+                            <div>
+                                <label htmlFor="qr-membro" className="block text-xs font-semibold text-[#B0AEAA] uppercase mb-2">
+                                    Selecionar membro
+                                </label>
+                                <select
+                                    id="qr-membro"
+                                    value={membroQrId}
+                                    onChange={(e) => setMembroQrId(e.target.value)}
+                                    className="w-full bg-[#2B2B2B] border border-[#4A4A4A] rounded-md px-3 py-2.5 text-sm text-[#F2F2F2] focus:outline-none focus:border-[#FF6B00] cursor-pointer"
+                                >
+                                    {membrosQr.map((m) => (
+                                        <option key={m.id} value={m.id}>
+                                            {m.nome}
+                                            {m.status !== "ativo" ? " (inativo)" : ""}
+                                        </option>
+                                    ))}
+                                </select>
+
+                                {membroQr?.qr_code && (
+                                    <>
+                                        <div className="flex justify-center my-4">
+                                            <div className="bg-white rounded-2xl p-4">
+                                                <QRCodeSVG
+                                                    key={`${membroQr.id}-${selectedArea.id}`}
+                                                    value={montarQrAcesso(membroQr.qr_code, selectedArea.id)}
+                                                    size={208}
+                                                    level="M"
+                                                />
+                                            </div>
+                                        </div>
+                                        <p className="text-center text-[#B0AEAA] text-sm">
+                                            QR de <span className="text-[#FF6B00] font-semibold">{membroQr.nome}</span> para a área{" "}
+                                            <span className="text-[#FF6B00] font-semibold">{selectedArea.nome}</span>
+                                        </p>
+                                        <button
+                                            onClick={() => processCheckIn(membroQr.qr_code as string, "qr", selectedArea.id)}
+                                            disabled={isSubmitting}
+                                            className="w-full mt-4 py-3 gradient-orange rounded-lg text-white text-sm font-semibold uppercase tracking-wide hover:brightness-110 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                        >
+                                            Simular check-in
+                                        </button>
+                                    </>
+                                )}
+                            </div>
                         )}
 
                         {result === "success" && lastCheckin && (

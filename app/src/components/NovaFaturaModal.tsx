@@ -13,7 +13,7 @@ interface MembroOpcao {
 type Erros = Partial<Record<"membro" | "valor" | "vencimento", string>>;
 
 const inputClass =
-    "w-full bg-[#2B2B2B] border border-[#4A4A4A] rounded-md px-3 py-2.5 text-sm text-[#F2F2F2] focus:outline-none focus:border-[#FF6B00]";
+    "w-full bg-[#2B2B2B] border border-[#4A4A4A] rounded-md px-3 py-2.5 text-sm text-[#F2F2F2] focus:outline-none focus:border-[#FF6B00] min-w-0 max-w-full appearance-none";
 const labelClass = "block text-xs font-semibold text-[#B0AEAA] uppercase mb-1.5";
 
 function FieldError({ message }: { message?: string }) {

@@ -171,14 +171,14 @@ export default function SessoesCalendario() {
                         <p className="text-red-500 text-sm text-center py-10">Não foi possível carregar o calendário. Recarregue a página e tente outra vez.</p>
                     ) : (
                         <div className={`transition-opacity ${aCarregar ? "opacity-50" : ""}`}>
-                            <div className="grid grid-cols-7 gap-1.5 mb-1.5">
+                            <div className="grid grid-cols-7 gap-1 sm:gap-1.5 mb-1.5">
                                 {DIAS_SEMANA_CURTOS.map((d) => (
                                     <div key={d} className="text-center text-[#B0AEAA] text-xs uppercase font-medium">
                                         {d}
                                     </div>
                                 ))}
                             </div>
-                            <div className="grid grid-cols-7 gap-1.5">
+                            <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
                                 {celulas.map((c, i) => {
                                     if (!c) return <div key={`vazio-${i}`} />;
                                     const todasDoDia = porDia.get(c.iso) ?? [];

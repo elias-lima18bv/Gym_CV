@@ -30,7 +30,7 @@ export type Page =
 // Conta sem perfil atribuído (ex.: criada pelo registo público): não pode usar nada
 function SemAcesso({ onLogout }: { onLogout: () => void }) {
     return (
-        <div className="h-screen w-screen flex items-center justify-center bg-[hsl(0,0%,17%)] text-[hsl(0,0%,95%)] p-6">
+        <div className="min-h-dvh w-full flex items-center justify-center bg-[hsl(0,0%,17%)] text-[hsl(0,0%,95%)] p-6">
             <div className="max-w-md text-center space-y-4">
                 <h1 className="text-xl font-semibold">Conta sem permissões</h1>
                 <p className="text-[#B0AEAA] text-sm">
@@ -66,7 +66,7 @@ function AppContent() {
 
     if (isAuthLoading) {
         return (
-            <div className="h-screen w-screen flex items-center justify-center bg-[hsl(0,0%,17%)]">
+            <div className="h-dvh w-full flex items-center justify-center bg-[hsl(0,0%,17%)]">
                 <div className="w-10 h-10 border-4 border-orange-500 border-t-transparent rounded-full animate-spin" />
             </div>
         );
@@ -124,7 +124,7 @@ function AppContent() {
     };
 
     return (
-        <div className="flex h-screen w-screen overflow-hidden bg-[hsl(0,0%,17%)] text-[hsl(0,0%,95%)]">
+        <div className="flex h-dvh w-full overflow-hidden bg-[hsl(0,0%,17%)] text-[hsl(0,0%,95%)]">
             <div className="hidden lg:block">
                 <Sidebar currentPage={paginaAtual} onNavigate={navegar} />
             </div>
@@ -155,7 +155,7 @@ function AppContent() {
                     userName={user?.nome}
                     userPhoto={user?.foto_url}
                 />
-                <main className="flex-1 overflow-y-auto scrollbar-thin pb-20 lg:pb-6">
+                <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin pb-20 lg:pb-6">
                     {renderPage()}
                 </main>
             </div>

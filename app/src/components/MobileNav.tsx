@@ -2,7 +2,6 @@ import {Calendar, CreditCard, LayoutDashboard, QrCode, Users} from "lucide-react
 import type {Page} from "@/App";
 import {cn} from "@/lib/utils";
 import {useAcessos} from "@/hooks/useAcessos";
-import * as React from "react";
 
 interface MobileNavProps {
   currentPage: Page;
@@ -31,7 +30,7 @@ export default function MobileNav({ currentPage, onNavigate }: MobileNavProps) {
                   key={tab.page}
                   onClick={() => onNavigate(tab.page)}
                   className={cn(
-                      "flex flex-col items-center gap-0.5 py-1 px-3 transition-colors duration-200 cursor-pointer",
+                      "flex flex-col items-center gap-0.5 py-2 px-3 min-w-14 transition-colors duration-200 cursor-pointer",
                       isActive ? "text-[#FF6B00]" : "text-[#B0AEAA]"
                   )}
               >

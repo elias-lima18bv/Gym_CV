@@ -62,19 +62,19 @@ export default function Toolbar({
 
     return (
         <header className="h-14 bg-[#2B2B2B] border-b border-[#4A4A4A] flex items-center justify-between px-4 lg:px-6 z-50 shrink-0">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 min-w-0">
                 <button
                     onClick={onMenuClick}
                     className="lg:hidden p-2 text-[#B0AEAA] hover:text-[#F2F2F2] transition-colors cursor-pointer"
                 >
                     <Menu size={22} />
                 </button>
-                <h1 className="text-[#F2F2F2] font-semibold text-base lg:text-lg">
+                <h1 className="text-[#F2F2F2] font-semibold text-base lg:text-lg truncate">
                     {pageTitles[currentPage]}
                 </h1>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                 <button className="relative p-2 text-[#B0AEAA] hover:text-[#F2F2F2] transition-colors cursor-pointer">
                     <Bell size={20} />
                     <span className="absolute top-1 right-1 w-2 h-2 bg-[#FF6B00] rounded-full animate-pulse-badge" />

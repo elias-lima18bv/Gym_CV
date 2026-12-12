@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Edit2, Eye, Filter, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import { formatDate, getInitials } from "@/lib/utils";
 import { toast } from "sonner";
@@ -436,10 +437,10 @@ export default function Members({ abrirNovo = false }: { abrirNovo?: boolean }) 
                       </span>
                         </td>
                         <td className="px-4 py-3">
-                          <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <button onClick={() => openModal("view", m)} className="p-1.5 text-[#B0AEAA] hover:text-[#3B82F6] transition-colors cursor-pointer"><Eye size={14} /></button>
-                            {podeGerir && <button onClick={() => openModal("edit", m)} className="p-1.5 text-[#B0AEAA] hover:text-[#FF6B00] transition-colors cursor-pointer"><Edit2 size={14} /></button>}
-                            {podeGerir && <button onClick={() => handleDelete(m.id)} className="p-1.5 text-[#B0AEAA] hover:text-[#EF4444] transition-colors cursor-pointer"><Trash2 size={14} /></button>}
+                          <div className="flex items-center justify-end gap-1 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
+                            <button onClick={() => openModal("view", m)} className="p-2.5 lg:p-1.5 text-[#B0AEAA] hover:text-[#3B82F6] transition-colors cursor-pointer"><Eye size={14} /></button>
+                            {podeGerir && <button onClick={() => openModal("edit", m)} className="p-2.5 lg:p-1.5 text-[#B0AEAA] hover:text-[#FF6B00] transition-colors cursor-pointer"><Edit2 size={14} /></button>}
+                            {podeGerir && <button onClick={() => handleDelete(m.id)} className="p-2.5 lg:p-1.5 text-[#B0AEAA] hover:text-[#EF4444] transition-colors cursor-pointer"><Trash2 size={14} /></button>}
                           </div>
                         </td>
                       </tr>
@@ -454,10 +455,10 @@ export default function Members({ abrirNovo = false }: { abrirNovo?: boolean }) 
         </div>
 
         {/* Modal */}
-        {modalMode && (
-            <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+        {modalMode && createPortal(
+            <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
               <div className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-fade-in" onClick={closeModal} />
-              <div className="relative bg-[#353535] border border-[#4A4A4A] rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto animate-scale-in scrollbar-thin">
+              <div className="relative bg-[#353535] border border-[#4A4A4A] rounded-2xl w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain animate-scale-in scrollbar-thin">
                 <div className="flex items-center justify-between p-5 border-b border-[#4A4A4A]">
                   <h3 className="text-[#F2F2F2] font-semibold text-lg">
                     {modalMode === "add" && "Novo Membro"}
@@ -711,7 +712,7 @@ export default function Members({ abrirNovo = false }: { abrirNovo?: boolean }) 
                 )}
               </div>
             </div>
-        )}
+            , document.body)}
       </div>
   );
 }

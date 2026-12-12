@@ -160,7 +160,7 @@ export default function Auth() {
         }`;
 
     return (
-        <div className="min-h-screen w-full flex items-center justify-center bg-[hsl(0,0%,17%)] p-4">
+        <div className="min-h-dvh w-full flex items-center justify-center bg-[hsl(0,0%,17%)] p-4">
             <div className="w-full max-w-md bg-[hsl(0,0%,21%)] rounded-2xl p-8 shadow-2xl border border-[hsl(0,0%,29%)]">
                 <div className="text-center mb-8">
                     <div className="w-16 h-16 mx-auto mb-4 rounded-xl bg-orange-500 flex items-center justify-center">

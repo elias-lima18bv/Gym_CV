@@ -170,7 +170,7 @@ export default function PlanDesigner() {
                         <button
                             onClick={() => abrirModal(plano)}
                             aria-label={`Editar o plano ${plano.nome}`}
-                            className="p-1.5 text-[#B0AEAA] hover:text-[#FF6B00] transition-colors opacity-0 group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
+                            className="p-1.5 text-[#B0AEAA] hover:text-[#FF6B00] transition-colors lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 cursor-pointer"
                         >
                           <Edit2 size={14} />
                         </button>

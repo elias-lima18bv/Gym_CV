@@ -183,3 +183,71 @@
 .scrollbar-thin::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--muted-foreground) / 0.5);
 }
+/* Colar no FIM de app/src/index.css (o ficheiro global do Tailwind) */
+
+html, body {
+  overflow-x: hidden;              /* nunca deixa a página "abanar" para o lado */
+  -webkit-text-size-adjust: 100%;  /* o telemóvel não aumenta o texto sozinho */
+}
+
+/* iOS faz zoom automático em campos com letra < 16px — isto impede esse zoom */
+@media (max-width: 1023px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Scroll mais suave no toque e sem o efeito de "puxar" a página inteira */
+main {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Barra de baixo respeita a "barra de gestos" do iPhone/Android */
+nav.fixed.bottom-0 {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Colar no FIM de app/src/index.css (o ficheiro global do Tailwind) */
+
+html, body {
+  overflow-x: hidden;              /* nunca deixa a página "abanar" para o lado */
+  -webkit-text-size-adjust: 100%;  /* o telemóvel não aumenta o texto sozinho */
+}
+
+/* iOS faz zoom automático em campos com letra < 16px — isto impede esse zoom */
+@media (max-width: 1023px) {
+  input, select, textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Scroll mais suave no toque e sem o efeito de "puxar" a página inteira */
+main {
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Barra de baixo respeita a "barra de gestos" do iPhone/Android */
+nav.fixed.bottom-0 {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Campos de data/hora no iPhone: têm largura própria e passam do cartão (Data, Hora, Data de nascimento).
+   Isto obriga-os a ficar dentro da coluna e mantém a altura igual à dos outros campos. */
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"] {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.75rem;
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+  text-align: left;
+}
+input[type="date"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value {
+  text-align: left;
+  min-height: 1.5em;
+}
